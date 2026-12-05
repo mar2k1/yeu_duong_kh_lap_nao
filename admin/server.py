@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Local-only author dashboard. No GitHub token is handled by this application."""
+import base64, copy, hashlib, json, os, re, secrets, shutil, subprocess, sys, tempfile, webbrowser
+from pathlib import Path
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.cookies import SimpleCookie
+from urllib.parse import urlsplit
+from datetime import date
+
+OWNER="mar2k1"
+REPO=OWNER+"/yeu_duong_kh_lap_nao"
+BRANCH="main"
+ROOT=Path(__file__).resolve().parent
+STORE=Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local"/"share")))/"YeuDuongAdmin"
+DRAFTS=STORE/"drafts.json"
+SESSION=secrets.token_urlsafe(32)
+LAUNCH=secrets.token_urlsafe(32)
+MAX_BODY=16*1024*1024
+class Problem(Exception): pass
+
+def gh(endpoint, body=None):
+    args=["gh","api","--hostname","github.com",endpoint]
+    if body is not None: args+=["--method","POST","--input","-"]
+    try:
+        p=subprocess.run(args,input=None if body is None else json.dumps(body,ensure_ascii=False).encode("utf-8"),capture_output=True,timeout=60,check=False)
+    except (OSError,subprocess.TimeoutExpired):
+        raise Problem("Không kết nối được GitHub CLI. Kiểm tra mạng và gh auth status.")
+    if p.returncode:
+        raise Problem("GitHub từ chối yêu cầu hoặc kết nối lỗi. Kiểm tra quyền ghi, đăng nhập và trạng thái nhánh; không tự động thử xuất bản lại.")
+    try: result=json.loads(p.stdout)
+    except ValueError: raise Problem("GitHub trả về dữ liệu không hợp lệ.")
+    if isinstance(result,dict) and result.get("errors"):
+        raise Problem("GitHub không chấp nhận commit. Có thể nhánh đã đổi hoặc tài khoản thiếu quyền ghi.")
+    return result
+
+def identity():
+    user=gh("user")
+    if user.get("login","").lower()!=OWNER.lower():
+        raise Problem("Hãy đăng nhập đúng tài khoản "+OWNER+" bằng GitHub CLI.")
+    info=gh("repos/"+REPO)
+    if not info.get("permissions",{}).get("push"):
+        raise Problem("Tài khoản không có quyền ghi repository.")
+    return user["login"]
+
+def remote():
+    head=gh("repos/"+REPO+"/git/ref/heads/"+BRANCH)["object"]["sha"]
+    item=gh("repos/"+REPO+"/contents/stories.json?ref="+head)
+    if item.get("encoding")!="base64":
+        blob=gh("repos/"+REPO+"/git/blobs/"+item["sha"])
+        if blob.get("encoding")!="base64": raise Problem("Không đọc được stories.json.")
+        item=blob
+    stories=json.loads(base64.b64decode(item["content"]).decode("utf-8"))
+    if not isinstance(stories,list) or any(not isinstance(x,dict) or not isinstance(x.get("id"),str) for x in stories):
+        raise Problem("stories.json sai định dạng; không ghi đè.")
+    return head,stories
+
+def read_drafts():
+    if not DRAFTS.exists(): return {}
+    try:
+        data=json.loads(DRAFTS.read_text(encoding="utf-8"))
+        if not isinstance(data,dict): raise ValueError()
+        return data
+    except (OSError,ValueError): raise Problem("Bản nháp trên máy không đọc được; hãy sao lưu và kiểm tra drafts.json.")
+
+def write_drafts(data):
+    STORE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix="draft-",suffix=".tmp",dir=STORE)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as f:
+            json.dump(data,f,ensure_ascii=False,indent=2)
+            f.flush(); os.fsync(f.fileno())
+        os.replace(tmp,DRAFTS)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+def valid_id(s):
+    if not isinstance(s,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",s):
+        raise Problem("ID truyện không hợp lệ.")
+    return s
+
+def text(v,limit,field):
+    if not isinstance(v,str) or len(v)>limit: raise Problem(field+" không hợp lệ hoặc quá dài.")
+    return v
+
+def validate_cover(value):
+    if not value: return None
+    if not isinstance(value,str): raise Problem("Ảnh không hợp lệ.")
+    m=re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)",value)
+    if not m: raise Problem("Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.")
+    try: data=base64.b64decode(m[2],validate=True)
+    except ValueError: raise Problem("Ảnh không hợp lệ.")
+    kind=m[1]
+    ok=(kind=="png" and data.startswith(b"\x89PNG\r\n\x1a\n")) or (kind=="jpeg" and data.startswith(b"\xff\xd8\xff")) or (kind=="webp" and data[:4]==b"RIFF" and data[8:12]==b"WEBP")
+    if not ok or not 0<len(data)<=2*1024*1024: raise Problem("Ảnh không đúng loại hoặc vượt 2 MB.")
+    return ("jpg" if kind=="jpeg" else kind,data)
+
+def clean_draft(s):
+    if not isinstance(s,dict): raise Problem("Bản nháp không hợp lệ.")
+    out={"id":valid_id(s.get("id"))}
+    for k,lim in [("title",300),("author",200),("description",100000),("cover",2000)]:
+        out[k]=text(s.get(k,""),lim,k)
+    if out["cover"] and not re.fullmatch(r"(?:https://[^\s]+|covers/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))",out["cover"]):
+        raise Problem("Ảnh bìa cần URL HTTPS hoặc đường dẫn covers/ hợp lệ.")
+    out["status"]=s.get("status")
+    if out["status"] not in ("ongoing","complete"): raise Problem("Trạng thái truyện không hợp lệ.")
+    genres=s.get("genres",[])
+    if not isinstance(genres,list) or len(genres)>30: raise Problem("Danh sách thể loại không hợp lệ.")
+    out["genres"]=[text(g,100,"Thể loại") for g in genres]
+    out["demo"]=s.get("demo") is True
+    out["pendingCover"]=s.get("pendingCover","")
+    validate_cover(out["pendingCover"])
+    cs=s.get("chapters",[])
+    if not isinstance(cs,list) or len(cs)>1000: raise Problem("Danh sách chương không hợp lệ (tối đa 1000).")
+    out["chapters"]=[]
+    for c in cs:
+        if not isinstance(c,dict): raise Problem("Chương không hợp lệ.")
+        n=c.get("number")
+        if type(n) is not int or not 1<=n<=100000: raise Problem("Số chương phải là số nguyên dương.")
+        d=text(c.get("date",""),10,"Ngày đăng")
+        if d:
+            try: date.fromisoformat(d)
+            except ValueError: raise Problem("Ngày đăng không hợp lệ.")
+        out["chapters"].append({"number":n,"title":text(c.get("title",""),300,"Tên chương"),"date":d,"content":text(c.get("content",""),500000,"Nội dung"),"publish":c.get("publish") is True})
+    if len({c["number"] for c in out["chapters"]})!=len(out["chapters"]): raise Problem("Số chương bị trùng.")
+    return out
+
+def save(payload):
+    story=clean_draft(payload.get("story"))
+    drafts=read_drafts(); sid=story["id"]
+    # Preserve the original public snapshot for conflict detection.
+    base=drafts[sid]["base"] if sid in drafts else payload.get("base")
+    if base is not None and (not isinstance(base,dict) or base.get("id")!=sid):
+        raise Problem("Dữ liệu đối chiếu không hợp lệ.")
+    drafts[sid]={"story":story,"base":base}
+    write_drafts(drafts)
+    return drafts[sid]
+
+def publish(payload):
+    identity()
+    saved=save(payload)
+    story=saved["story"]; sid=story["id"]
+    if not story["title"].strip(): raise Problem("Truyện cần có tên trước khi xuất bản.")
+    head,stories=remote()
+    current=next((x for x in stories if x["id"]==sid),None)
+    if current!=saved["base"]: raise Problem("Truyện công khai đã thay đổi kể từ lúc mở bản nháp. Bản nháp vẫn an toàn; xuất bản bị dừng để tránh ghi đè. Hãy sao lưu, đối chiếu và nhập lại thay đổi.")
+    selected=[{k:c[k] for k in ("number","title","date","content")} for c in story["chapters"] if c["publish"]]
+    if any(not c["content"].strip() for c in selected): raise Problem("Một chương được chọn xuất bản chưa có nội dung.")
+    oldnums={c["number"] for c in (current or {}).get("chapters",[])}
+    removed=oldnums-{c["number"] for c in selected}
+    if removed and payload.get("allowRemove") is not True:
+        raise Problem("Có chương công khai sẽ bị gỡ; cần xác nhận riêng.")
+    public=copy.deepcopy(current or {})
+    public.update({k:story[k] for k in ("id","title","author","description","cover","status","genres","demo")})
+    public["chapters"]=sorted(selected,key=lambda c:c["number"])
+    additions=[]
+    cover=validate_cover(story["pendingCover"])
+    if cover:
+        ext,data=cover
+        path="covers/"+sid+"-"+hashlib.sha256(data).hexdigest()[:16]+"."+ext
+        public["cover"]=path
+        additions.append({"path":path,"contents":base64.b64encode(data).decode("ascii")})
+    if current is None: stories.insert(0,public)
+    else: stories=[public if x["id"]==sid else x for x in stories]
+    data=(json.dumps(stories,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
+    if len(data)>8*1024*1024: raise Problem("Kho truyện đã vượt giới hạn 8 MB của phiên bản admin này.")
+    additions.append({"path":"stories.json","contents":base64.b64encode(data).decode("ascii")})
+    query="mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid url}}}"
+    inputs={"branch":{"repositoryNameWithOwner":REPO,"refName":"refs/heads/"+BRANCH},"expectedHeadOid":head,"message":{"headline":"Publish story "+sid},"fileChanges":{"additions":additions}}
+    result=gh("graphql",{"query":query,"variables":{"input":inputs}})
+    commit=result["data"]["createCommitOnBranch"]["commit"]
+    story["cover"]=public["cover"]; story["pendingCover"]=""
+    drafts=read_drafts(); drafts[sid]={"story":story,"base":public}
+    try: write_drafts(drafts)
+    except OSError: return {"commit":commit,"story":story,"base":public,"warning":"Commit thành công nhưng không lưu được trạng thái bản nháp. Đối chiếu GitHub trước khi thử lại."}
+    return {"commit":commit,"story":story,"base":public}
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def reply(self,status,body,kind="application/json; charset=utf-8",extra=None):
+        if isinstance(body,dict): body=json.dumps(body,ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type",kind)
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+        if extra:
+            for k,v in extra.items(): self.send_header(k,v)
+        self.end_headers(); self.wfile.write(body)
+    def host_ok(self): return self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}"
+    def authorized(self):
+        try:
+            cookie=SimpleCookie(self.headers.get("Cookie",""))
+            return self.host_ok() and secrets.compare_digest(cookie["ydadmin"].value,SESSION)
+        except (KeyError,ValueError): return False
+    def do_GET(self):
+        global LAUNCH
+        path=urlsplit(self.path).path
+        if self.host_ok() and LAUNCH and secrets.compare_digest(path,"/start/"+LAUNCH):
+            LAUNCH=""
+            return self.reply(303,b"",extra={"Location":"/","Set-Cookie":"ydadmin="+SESSION+"; HttpOnly; SameSite=Strict; Path=/"})
+        if not self.authorized(): return self.reply(403,{"error":"Mở admin bằng chương trình Start-Admin.cmd."})
+        try:
+            static={"/":("dashboard.html","text/html"),"/dashboard.js":("dashboard.js","text/javascript"),"/dashboard.css":("dashboard.css","text/css")}
+            if path in static:
+                name,kind=static[path]; return self.reply(200,(ROOT/name).read_bytes(),kind+"; charset=utf-8")
+            if path=="/api/state":
+                user=identity(); _,stories=remote()
+                return self.reply(200,{"user":user,"stories":stories,"drafts":read_drafts()})
+            return self.reply(404,{"error":"Không tìm thấy."})
+        except (Problem,OSError,ValueError,KeyError) as e:
+            return self.reply(400,{"error":str(e) if isinstance(e,Problem) else "Không đọc được dữ liệu."})
+    def do_POST(self):
+        origin=f"http://127.0.0.1:{self.server.server_port}"
+        if not self.authorized() or self.headers.get("Origin")!=origin or self.headers.get("Content-Type","").split(";")[0]!="application/json":
+            return self.reply(403,{"error":"Phiên làm việc không hợp lệ."})
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0<length<=MAX_BODY: raise Problem("Dữ liệu quá lớn hoặc không hợp lệ.")
+            payload=json.loads(self.rfile.read(length))
+            if not isinstance(payload,dict): raise Problem("Dữ liệu không hợp lệ.")
+            if self.path=="/api/save": result=save(payload)
+            elif self.path=="/api/publish": result=publish(payload)
+            elif self.path=="/api/discard":
+                sid=valid_id(payload.get("id")); drafts=read_drafts(); drafts.pop(sid,None); write_drafts(drafts); result={"ok":True}
+            else: return self.reply(404,{"error":"Không tìm thấy."})
+            return self.reply(200,result)
+        except (Problem,OSError,ValueError,KeyError,TypeError) as e:
+            return self.reply(400,{"error":str(e) if isinstance(e,Problem) else "Không hoàn thành thao tác. Kiểm tra dữ liệu và GitHub trước khi thử lại."})
+
+def main():
+    if not shutil.which("gh"): sys.exit("Cần cài GitHub CLI (gh).")
+    try: identity()
+    except Problem as e: sys.exit(str(e))
+    server=HTTPServer(("127.0.0.1",0),Handler)
+    print("Admin riêng tư đang chạy. Đóng cửa sổ này để dừng.")
+    print("Bản nháp lưu tại:",DRAFTS)
+    webbrowser.open(f"http://127.0.0.1:{server.server_port}/start/{LAUNCH}")
+    try: server.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: server.server_close()
+
+if __name__=="__main__": main()
