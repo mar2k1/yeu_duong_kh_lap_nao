@@ -12,26 +12,5 @@
     ],
     "demo": false,
     "chapters": []
-  },
-  {
-    "id": "thanh-pho-mau",
-    "title": "Thành phố sau cơn mưa",
-    "author": "Dữ liệu mẫu",
-    "status": "ongoing",
-    "genres": [
-      "Đời thường",
-      "Bí ẩn"
-    ],
-    "description": "Truyện mẫu để kiểm tra bộ lọc và danh sách chương.",
-    "cover": "",
-    "demo": true,
-    "chapters": [
-      {
-        "number": 1,
-        "title": "Ngã rẽ",
-        "date": "2026-12-05",
-        "content": "Con đường quen thuộc trở nên khác lạ sau cơn mưa. Ở cuối phố, một ngọn đèn còn sáng."
-      }
-    ]
   }
 ]
