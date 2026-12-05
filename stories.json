@@ -1,0 +1,50 @@
+[
+  {
+    "id": "mua-thu-mau",
+    "title": "Mùa thu bên hiên nhà",
+    "author": "Dữ liệu mẫu",
+    "status": "complete",
+    "genres": [
+      "Đời thường",
+      "Lãng mạn"
+    ],
+    "description": "Một câu chuyện ngắn minh họa giao diện. Đây là nội dung mẫu, không phải truyện của bạn.",
+    "cover": "",
+    "demo": true,
+    "chapters": [
+      {
+        "number": 1,
+        "title": "Ngày trở về",
+        "date": "2026-12-05",
+        "content": "Chiều ấy, trời đổ một cơn mưa nhẹ. Những chiếc lá vàng đậu trên bậc thềm, và chiếc chuông gió khẽ ngân khi cửa mở.\n\nTôi đặt chiếc túi xuống, nhìn quanh căn nhà đã lâu không ghé. Mọi thứ vẫn ở đó, như thể thời gian chỉ vừa đi qua."
+      },
+      {
+        "number": 2,
+        "title": "Một khoảng bình yên",
+        "date": "2026-12-05",
+        "content": "Sáng hôm sau, nắng xuyên qua tán cây. Tôi pha một tách trà, mở cửa sổ và lắng nghe tiếng phố thức dậy.\n\nCó lẽ điều tôi tìm kiếm bấy lâu chỉ là một khoảng bình yên nhỏ như thế."
+      }
+    ]
+  },
+  {
+    "id": "thanh-pho-mau",
+    "title": "Thành phố sau cơn mưa",
+    "author": "Dữ liệu mẫu",
+    "status": "ongoing",
+    "genres": [
+      "Đời thường",
+      "Bí ẩn"
+    ],
+    "description": "Truyện mẫu để kiểm tra bộ lọc và danh sách chương.",
+    "cover": "",
+    "demo": true,
+    "chapters": [
+      {
+        "number": 1,
+        "title": "Ngã rẽ",
+        "date": "2026-12-05",
+        "content": "Con đường quen thuộc trở nên khác lạ sau cơn mưa. Ở cuối phố, một ngọn đèn còn sáng."
+      }
+    ]
+  }
+]
