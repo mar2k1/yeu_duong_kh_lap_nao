@@ -18,15 +18,24 @@ LAUNCH=secrets.token_urlsafe(32)
 MAX_BODY=16*1024*1024
 class Problem(Exception): pass
 
-def gh(endpoint, body=None):
+def gh(endpoint, body=None, method="POST"):
     args=["gh","api","--hostname","github.com",endpoint]
-    if body is not None: args+=["--method","POST","--input","-"]
+    if body is not None: args+=["--method",method,"--input","-"]
     try:
         p=subprocess.run(args,input=None if body is None else json.dumps(body,ensure_ascii=False).encode("utf-8"),capture_output=True,timeout=60,check=False)
     except (OSError,subprocess.TimeoutExpired):
         raise Problem("Không kết nối được GitHub CLI. Kiểm tra mạng và gh auth status.")
     if p.returncode:
-        raise Problem("GitHub từ chối yêu cầu hoặc kết nối lỗi. Kiểm tra quyền ghi, đăng nhập và trạng thái nhánh; không tự động thử xuất bản lại.")
+        # Report only the operation and HTTP status; never expose credentials or raw CLI output.
+        diagnostic=p.stderr.decode("utf-8",errors="replace")
+        status=re.search(r"\bHTTP\s+(\d{3})\b",diagnostic)
+        code="HTTP "+status.group(1) if status else "không có mã HTTP"
+        operation=method if body is not None else "GET"
+        operation+=" "+endpoint.split("?")[0].split("/git/")[0]
+        if "/git/" in endpoint:
+            operation+=" /git/"+endpoint.split("/git/")[1].split("/")[0]
+        tips={"401":"Đăng nhập lại GitHub CLI.","403":"Kiểm tra quyền ghi hoặc giới hạn API.","404":"Kiểm tra quyền truy cập repository.","409":"Nhánh đã thay đổi; tải lại và đối chiếu.","422":"GitHub từ chối dữ liệu hoặc cập nhật nhánh; kiểm tra quy tắc nhánh."}
+        raise Problem("GitHub: "+code+" tại "+operation+". "+tips.get(status.group(1) if status else "", "Kiểm tra mạng và gh auth status.")+" Không tự động thử ghi lại.")
     try: result=json.loads(p.stdout)
     except ValueError: raise Problem("GitHub trả về dữ liệu không hợp lệ.")
     if isinstance(result,dict) and result.get("errors"):
@@ -135,6 +144,42 @@ def save(payload):
     write_drafts(drafts)
     return drafts[sid]
 
+def commit_files(head, additions, message):
+    """Create one commit and update main without force; do not overwrite concurrent changes."""
+    root="repos/"+REPO+"/git/"
+    previous=gh(root+"commits/"+head)
+    entries=[]
+    for item in additions:
+        blob=gh(root+"blobs",{"content":item["contents"],"encoding":"base64"})
+        entries.append({"path":item["path"],"mode":"100644","type":"blob","sha":blob["sha"]})
+    tree=gh(root+"trees",{"base_tree":previous["tree"]["sha"],"tree":entries})
+    result=gh(root+"commits",{"message":message,"tree":tree["sha"],"parents":[head]})
+    latest=gh(root+"ref/heads/"+BRANCH)["object"]["sha"]
+    if latest!=head: raise Problem("Nhánh công khai đã đổi; không xuất bản đè. Hãy tải lại và đối chiếu.")
+    gh(root+"refs/heads/"+BRANCH,{"sha":result["sha"],"force":False},method="PATCH")
+    return {"oid":result["sha"],"url":"https://github.com/"+REPO+"/commit/"+result["sha"]}
+
+def delete_story(payload):
+    """Remove only from the published catalog; keep a local private copy."""
+    identity()
+    sid=valid_id(payload.get("id"))
+    if payload.get("confirmId")!=sid: raise Problem("Chưa xác nhận xóa truyện.")
+    head,stories=remote()
+    public=next((x for x in stories if x["id"]==sid),None)
+    if public is None: raise Problem("Truyện không còn trên website. Hãy tải lại.")
+    if public!=payload.get("base"): raise Problem("Truyện công khai đã thay đổi. Hãy tải lại và đối chiếu trước khi xóa.")
+    saved=save({"story":payload.get("story"),"base":public})
+    if saved["story"]["id"]!=sid or saved["base"]!=public: raise Problem("Bản nháp đang xung đột; không xóa.")
+    remaining=[x for x in stories if x["id"]!=sid]
+    data=(json.dumps(remaining,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
+    commit=commit_files(head,[{"path":"stories.json","contents":base64.b64encode(data).decode("ascii")}],"Unpublish story "+sid)
+    draft=saved["story"]
+    for c in draft["chapters"]: c["publish"]=False
+    drafts=read_drafts(); drafts[sid]={"story":draft,"base":None}
+    try: write_drafts(drafts)
+    except OSError: return {"commit":commit,"story":draft,"base":None,"warning":"Đã gỡ truyện khỏi website, nhưng chưa cập nhật được bản nháp. Kiểm tra GitHub trước khi thao tác tiếp."}
+    return {"commit":commit,"story":draft,"base":None}
+
 def publish(payload):
     identity()
     saved=save(payload)
@@ -164,10 +209,7 @@ def publish(payload):
     data=(json.dumps(stories,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
     if len(data)>8*1024*1024: raise Problem("Kho truyện đã vượt giới hạn 8 MB của phiên bản admin này.")
     additions.append({"path":"stories.json","contents":base64.b64encode(data).decode("ascii")})
-    query="mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid url}}}"
-    inputs={"branch":{"repositoryNameWithOwner":REPO,"refName":"refs/heads/"+BRANCH},"expectedHeadOid":head,"message":{"headline":"Publish story "+sid},"fileChanges":{"additions":additions}}
-    result=gh("graphql",{"query":query,"variables":{"input":inputs}})
-    commit=result["data"]["createCommitOnBranch"]["commit"]
+    commit=commit_files(head,additions,"Publish story "+sid)
     story["cover"]=public["cover"]; story["pendingCover"]=""
     drafts=read_drafts(); drafts[sid]={"story":story,"base":public}
     try: write_drafts(drafts)
@@ -223,6 +265,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload,dict): raise Problem("Dữ liệu không hợp lệ.")
             if self.path=="/api/save": result=save(payload)
             elif self.path=="/api/publish": result=publish(payload)
+            elif self.path=="/api/delete-story": result=delete_story(payload)
             elif self.path=="/api/discard":
                 sid=valid_id(payload.get("id")); drafts=read_drafts(); drafts.pop(sid,None); write_drafts(drafts); result={"ok":True}
             else: return self.reply(404,{"error":"Không tìm thấy."})

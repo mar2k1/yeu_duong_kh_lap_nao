@@ -15,7 +15,12 @@ macOS/Linux: gh auth login --web rồi python3 server.py trong thư mục admin.
 - Token do GitHub CLI quản lý (ưu tiên kho thông tin xác thực hệ điều hành; CLI có thể dùng file cục bộ nếu không có kho hệ thống). Không gửi token vào trình duyệt, chat hoặc repository.
 - Server chỉ lắng nghe loopback, cổng ngẫu nhiên, link khởi động dùng một lần, cookie HttpOnly/SameSite Strict, kiểm tra Origin và Host. Không có thư viện bên ngoài.
 - Bản nháp là JSON cục bộ tại %LOCALAPPDATA%/YeuDuongAdmin/drafts.json (Windows) hoặc ~/.local/share/YeuDuongAdmin/drafts.json. Không mã hóa, không đồng bộ, hãy sao lưu riêng và bảo vệ tài khoản máy tính. Không commit file này.
-- Xác minh đúng tài khoản và quyền ghi trước khi xuất bản, so sánh bản công khai trước khi sửa, commit ảnh + dữ liệu trong một giao dịch GraphQL với expectedHeadOid. Không tự ghi đè khi có xung đột.
+- Xác minh đúng tài khoản và quyền ghi trước khi xuất bản, so sánh bản công khai trước khi sửa, commit ảnh + dữ liệu cùng lúc qua Git Data REST API, kiểm tra đầu nhánh và cập nhật không force. Không tự ghi đè khi có xung đột.
 - Ảnh tải lên tối đa 2 MB; kho stories.json tối đa 8 MB. Chỉ định dạng PNG/JPEG/WebP, không SVG. Ảnh URL HTTPS không được tải để xem trước trong admin; ảnh tải lên cục bộ xem trước được. Không xóa ảnh cũ tự động để tránh hỏng truyện khác.
 - Chương từng công khai vẫn có thể xuất hiện trong lịch sử GitHub. Gỡ khỏi website không xóa lịch sử. Bản nháp chưa từng xuất bản thì không gửi lên GitHub.
 - Không cung cấp admin truy cập từ xa. Cần thử nghiệm xác thực và xuất bản thật trên máy chủ sở hữu tài khoản; không chia sẻ phiên đăng nhập.
+
+## Admin 1.1
+- Chọn một truyện công khai để thấy nút Xóa truyện khỏi website. Xác nhận hai lần; giữ bản nháp cục bộ, không xóa ảnh hoặc lịch sử GitHub. Nếu muốn bỏ bản nháp, dùng nút Xóa bản nháp cục bộ riêng.
+- Cải thiện thông báo lỗi API (mã HTTP và thao tác, không xuất token). Không tự động thử ghi lại.
+- Khi nâng cấp, giữ nguyên thư mục dữ liệu %LOCALAPPDATA%/YeuDuongAdmin. Lưu bản nháp trước khi đóng chương trình cũ. Tải và giải nén bản mới, rồi chạy Start-Admin.cmd.
