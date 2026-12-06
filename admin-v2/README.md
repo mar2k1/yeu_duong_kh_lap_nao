@@ -1,0 +1,5 @@
+# Công cụ bảo trì Admin 2.0 (staging)
+
+Chưa kết nối project thực tế, chưa phải bản thay thế Admin 1.3. Chỉ chạy sau khi schema 2.0 được cài và kiểm thử. Mở Start-Maintenance.cmd, nhập URL project và secret key trực tiếp trên máy tin cậy. Không gửi key qua chat, không lưu key vào GitHub hoặc file cấu hình. Secret key có toàn quyền project nên cần bảo quản và xoay vòng nếu lộ.
+
+Chức năng: danh sách Auth/reader, khóa/mở khóa qua bảng yd_readers và xóa quyền CAPTCHA khi khóa, xuất ZIP gồm dữ liệu truyện, độc giả, yêu thích, tiến độ, danh sách admin, metadata tài khoản, media nội bộ được tham chiếu và bản nháp cục bộ. Không xuất mật khẩu, token, Google secret hay phiên đăng nhập. Bản sao lưu là logical export, chưa hỗ trợ khôi phục tự động hoặc snapshot nhất quán khi có ghi đồng thời. ZIP không mã hóa, lưu riêng trên máy. Không tải lên GitHub. Tệp ngoài Supabase không được sao lưu. Chưa kiểm thử trên dịch vụ thật. Bước sau sẽ tích hợp vào giao diện Admin và thay luồng xuất bản GitHub bằng Supabase.
