@@ -31,3 +31,6 @@ macOS/Linux: gh auth login --web rồi python3 server.py trong thư mục admin.
 - Tệp nháp nằm trong drafts.json cục bộ, chỉ tệp được chèn trong chương đã tích xuất bản mới được commit vào media/ trên main. Không xóa tệp đã công khai khỏi lịch sử GitHub. Không đăng ảnh/video không có quyền sử dụng.
 - Độc giả vẫn có thể tăng/giảm cỡ chữ. Chương cũ không có định dạng vẫn hiển thị văn bản thường.
 - Cập nhật: lưu nháp trước, đóng admin cũ, giải nén ZIP mới vào thư mục mới và chạy Start-Admin.cmd. Không xóa thư mục dữ liệu cục bộ. Không sử dụng admin 1.1 để chỉnh sửa chương đã có định dạng/media vì bản cũ không giữ các trường mới.
+
+## Admin 1.3 — giới thiệu truyện
+Phần giới thiệu có công cụ định dạng, chèn ảnh/video, chú thích và xem trước tương tự chương. Tệp giới thiệu được xuất bản khi nhấn xuất bản truyện; giới hạn 40 MB áp dụng chung cho giới thiệu và các chương. Không dùng Admin cũ để sửa truyện đã có giới thiệu định dạng. Lưu nháp rồi cập nhật bản mới như trước.

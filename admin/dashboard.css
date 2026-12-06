@@ -33,3 +33,5 @@
 .media-row span{flex:1;min-width:100px;overflow-wrap:anywhere}
 .editor-help{font-size:.88rem;color:#536957}
 @media(max-width:760px){.format-settings,.media-controls{grid-template-columns:1fr}}
+
+#introEditor{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0;margin-bottom:18px}#introPreviewPaper{--yd-base:20px;padding:20px;background:#f8f6f2;border-radius:8px;margin:12px 0;overflow-wrap:anywhere}

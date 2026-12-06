@@ -177,6 +177,12 @@ def clean_draft(s):
     if not isinstance(cs,list) or len(cs)>1000: raise Problem("Danh sách chương không hợp lệ (tối đa 1000).")
     out["chapters"]=[]
     used_bytes=[0]
+    rich=s.get("descriptionRich")
+    if rich is not None:
+        if not isinstance(rich,dict) or rich.get("format")!="rich-v1": raise Problem("Định dạng giới thiệu không hợp lệ.")
+        font=rich.get("font","serif"); size=rich.get("size",20)
+        if font not in ("serif","sans","book","mono") or type(size) is not int or size not in (16,18,20,22,24,26,28,30): raise Problem("Font/cỡ chữ giới thiệu không hợp lệ.")
+        out["descriptionRich"]={"format":"rich-v1","font":font,"size":size,"media":clean_chapter_media(rich,used_bytes)}
     for c in cs:
         if not isinstance(c,dict): raise Problem("Chương không hợp lệ.")
         n=c.get("number")
@@ -260,6 +266,10 @@ def publish(payload):
     public=copy.deepcopy(current or {})
     public.update({k:story[k] for k in ("id","title","author","description","cover","status","genres","demo")})
     public["chapters"]=sorted(selected,key=lambda c:c["number"])
+    if story.get("descriptionRich"):
+        intro=public_chapter({**story["descriptionRich"],"number":0,"title":"","date":"","content":story["description"]},sid,additions)
+        public["descriptionRich"]={k:intro[k] for k in ("format","font","size","media")}
+    else: public.pop("descriptionRich",None)
     cover=validate_cover(story["pendingCover"])
     if cover:
         ext,data=cover
@@ -273,6 +283,10 @@ def publish(payload):
     additions.append({"path":"stories.json","contents":base64.b64encode(data).decode("ascii")})
     commit=commit_files(head,additions,"Publish story "+sid)
     story["cover"]=public["cover"]; story["pendingCover"]=""
+    if story.get("descriptionRich"):
+        paths={m["id"]:m["src"] for m in public["descriptionRich"]["media"]}
+        for m in story["descriptionRich"]["media"]:
+            if m["id"] in paths: m["src"]=paths[m["id"]]; m["pending"]=""
     for c in story["chapters"]:
         if not c["publish"] or c.get("format")!="rich-v1": continue
         pub=next(x for x in selected if x["number"]==c["number"])
