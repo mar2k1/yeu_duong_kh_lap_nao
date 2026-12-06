@@ -11,3 +11,26 @@
 .copyright-notice{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(520px,calc(100% - 32px));width:max-content;z-index:20;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);box-shadow:0 8px 28px #0003;padding:12px 16px;font-size:.9rem;line-height:1.55;visibility:hidden;pointer-events:none}
 .copyright-notice.is-visible{visibility:visible}
 .legal-page{max-width:900px}.legal-page h2{margin-top:20px;font-size:1.25rem}.legal-page p{margin-bottom:14px}.site-footer small{display:block;margin-top:8px;line-height:1.6}
+
+/* Formatted chapters: preserve the reader's font-size control. */
+.yd-chapter{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;--yd-base:var(--reader-size,20px)}
+.yd-chapter.yd-font-serif,.yd-chapter .yd-font-serif{font-family:Georgia,"Times New Roman",serif}
+.yd-chapter.yd-font-sans,.yd-chapter .yd-font-sans{font-family:Arial,"Segoe UI",Tahoma,sans-serif}
+.yd-chapter.yd-font-book,.yd-chapter .yd-font-book{font-family:"Palatino Linotype","Book Antiqua",Georgia,serif}
+.yd-chapter.yd-font-mono,.yd-chapter .yd-font-mono{font-family:Consolas,"Courier New",monospace}
+.yd-chapter.yd-size-16,.yd-chapter .yd-size-16{font-size:calc(var(--yd-base) * 0.8)}
+.yd-chapter.yd-size-18,.yd-chapter .yd-size-18{font-size:calc(var(--yd-base) * 0.9)}
+.yd-chapter.yd-size-20,.yd-chapter .yd-size-20{font-size:calc(var(--yd-base) * 1)}
+.yd-chapter.yd-size-22,.yd-chapter .yd-size-22{font-size:calc(var(--yd-base) * 1.1)}
+.yd-chapter.yd-size-24,.yd-chapter .yd-size-24{font-size:calc(var(--yd-base) * 1.2)}
+.yd-chapter.yd-size-26,.yd-chapter .yd-size-26{font-size:calc(var(--yd-base) * 1.3)}
+.yd-chapter.yd-size-28,.yd-chapter .yd-size-28{font-size:calc(var(--yd-base) * 1.4)}
+.yd-chapter.yd-size-30,.yd-chapter .yd-size-30{font-size:calc(var(--yd-base) * 1.5)}
+.yd-align-center{text-align:center}.yd-align-right{text-align:right}
+.yd-chapter h2,.yd-chapter h3{line-height:1.4;margin:1em 0 .5em;font-family:inherit}
+.yd-chapter h2{font-size:1.45em}.yd-chapter h3{font-size:1.2em}
+.yd-chapter blockquote{border-left:3px solid currentColor;padding-left:1em;margin:1em 0}
+.yd-media{margin:1.25em 0;text-align:center;white-space:normal}
+.yd-media img,.yd-media video{display:block;max-width:100%;width:auto;max-height:75vh;margin:0 auto;border-radius:8px}
+.yd-media video{width:100%;background:#111;-webkit-touch-callout:default}
+.yd-media figcaption{font-size:.8em;opacity:.8;margin:.5em 0}

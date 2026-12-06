@@ -28,7 +28,7 @@
       !!event.target.closest('input,textarea,select,[contenteditable="true"]');
   }
   document.addEventListener('contextmenu', event => {
-    if (event.target instanceof Element && event.target.closest('.reader-paper')) {
+    if (event.target instanceof Element && event.target.closest('.reader-paper') && !event.target.closest('video')) {
       event.preventDefault(); notify();
     }
   });
@@ -49,7 +49,7 @@
     });
   }
   document.addEventListener('keydown', event => {
-    if (editable(event) || !inReader(event) || !(event.ctrlKey || event.metaKey)) return;
+    if (editable(event) || (event.target instanceof Element && event.target.closest('video')) || !inReader(event) || !(event.ctrlKey || event.metaKey)) return;
     // The copy event handles clipboard replacement; do not block browser shortcuts globally.
     if (event.key.toLowerCase() === 'a') { event.preventDefault(); notify(); }
   });
