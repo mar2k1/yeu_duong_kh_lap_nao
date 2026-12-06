@@ -24,3 +24,10 @@ macOS/Linux: gh auth login --web rồi python3 server.py trong thư mục admin.
 - Chọn một truyện công khai để thấy nút Xóa truyện khỏi website. Xác nhận hai lần; giữ bản nháp cục bộ, không xóa ảnh hoặc lịch sử GitHub. Nếu muốn bỏ bản nháp, dùng nút Xóa bản nháp cục bộ riêng.
 - Cải thiện thông báo lỗi API (mã HTTP và thao tác, không xuất token). Không tự động thử ghi lại.
 - Khi nâng cấp, giữ nguyên thư mục dữ liệu %LOCALAPPDATA%/YeuDuongAdmin. Lưu bản nháp trước khi đóng chương trình cũ. Tải và giải nén bản mới, rồi chạy Start-Admin.cmd.
+
+## Admin 1.2 — định dạng và media
+- Chọn font/cỡ mặc định của chương; bôi đen một đoạn và dùng nút đậm, nghiêng, gạch chân, gạch ngang, tiêu đề, căn lề, trích dẫn hoặc chọn font/cỡ cho đoạn. Ô soạn dùng ký hiệu định dạng, Xem trước hiển thị kết quả. Không hỗ trợ HTML tùy ý.
+- Chèn ảnh PNG/JPEG/WebP ≤ 2 MB hoặc video MP4/WebM ≤ 20 MB ngay tại con trỏ. Tối đa 100 tệp/chương, 40 MB tệp chưa xuất bản/truyện. Nên dùng MP4 H.264/AAC để tương thích trình duyệt. Không hỗ trợ streaming hoặc video dài dung lượng lớn.
+- Tệp nháp nằm trong drafts.json cục bộ, chỉ tệp được chèn trong chương đã tích xuất bản mới được commit vào media/ trên main. Không xóa tệp đã công khai khỏi lịch sử GitHub. Không đăng ảnh/video không có quyền sử dụng.
+- Độc giả vẫn có thể tăng/giảm cỡ chữ. Chương cũ không có định dạng vẫn hiển thị văn bản thường.
+- Cập nhật: lưu nháp trước, đóng admin cũ, giải nén ZIP mới vào thư mục mới và chạy Start-Admin.cmd. Không xóa thư mục dữ liệu cục bộ. Không sử dụng admin 1.1 để chỉnh sửa chương đã có định dạng/media vì bản cũ không giữ các trường mới.

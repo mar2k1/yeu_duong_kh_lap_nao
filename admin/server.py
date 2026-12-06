@@ -15,7 +15,8 @@ STORE=Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local"/"share")))/"Ye
 DRAFTS=STORE/"drafts.json"
 SESSION=secrets.token_urlsafe(32)
 LAUNCH=secrets.token_urlsafe(32)
-MAX_BODY=16*1024*1024
+MAX_BODY=64*1024*1024
+MAX_MEDIA_TOTAL=40*1024*1024
 class Problem(Exception): pass
 
 def gh(endpoint, body=None, method="POST"):
@@ -103,6 +104,60 @@ def validate_cover(value):
     if not ok or not 0<len(data)<=2*1024*1024: raise Problem("Ảnh không đúng loại hoặc vượt 2 MB.")
     return ("jpg" if kind=="jpeg" else kind,data)
 
+def media_bytes(value, kind):
+    if not isinstance(value,str): raise Problem("Dữ liệu tệp không hợp lệ.")
+    if kind=="image": return validate_cover(value)
+    m=re.fullmatch(r"data:video/(mp4|webm);base64,([A-Za-z0-9+/=]+)",value)
+    if not m: raise Problem("Video chỉ nhận MP4 hoặc WebM.")
+    try: data=base64.b64decode(m[2],validate=True)
+    except ValueError: raise Problem("Video không hợp lệ.")
+    ok=(m[1]=="mp4" and len(data)>12 and data[4:8]==b"ftyp") or (m[1]=="webm" and data[:4]==b"\x1a\x45\xdf\xa3")
+    if not ok or not 0<len(data)<=20*1024*1024: raise Problem("Video không đúng loại hoặc vượt 20 MB.")
+    return m[1],data
+
+def clean_chapter_media(c, used_bytes):
+    items=c.get("media",[])
+    if not isinstance(items,list) or len(items)>100: raise Problem("Danh sách tệp chương không hợp lệ (tối đa 100).")
+    cleaned=[]; seen=set()
+    for m in items:
+        if not isinstance(m,dict): raise Problem("Tệp không hợp lệ.")
+        mid=valid_id(m.get("id"))
+        if mid in seen: raise Problem("Mã tệp trùng.")
+        seen.add(mid)
+        kind=m.get("kind")
+        if kind not in ("image","video"): raise Problem("Loại tệp không hợp lệ.")
+        src=text(m.get("src",""),240,"Đường dẫn tệp")
+        pending=m.get("pending","")
+        if src:
+            exts=r"(jpg|png|webp)" if kind=="image" else r"(mp4|webm)"
+            if not re.fullmatch(r"media/[a-zA-Z0-9_-]+-[a-f0-9]{24}\."+exts,src): raise Problem("Đường dẫn tệp không hợp lệ.")
+        if pending:
+            result=media_bytes(pending,kind)
+            if not result: raise Problem("Tệp trống.")
+            used_bytes[0]+=len(result[1])
+            if used_bytes[0]>MAX_MEDIA_TOTAL: raise Problem("Tổng tệp chưa xuất bản của truyện vượt 40 MB.")
+        elif not src: raise Problem("Tệp thiếu dữ liệu.")
+        cleaned.append({"id":mid,"kind":kind,"src":src,"pending":pending,"alt":text(m.get("alt",""),500,"Chú thích")})
+    return cleaned
+
+def public_chapter(c,sid,additions):
+    result={k:c[k] for k in ("number","title","date","content")}
+    if c.get("format")!="rich-v1": return result
+    result.update({"format":"rich-v1","font":c["font"],"size":c["size"],"media":[]})
+    refs=set(re.findall(r"\[\[media:([a-zA-Z0-9_-]{1,100})\]\]",c["content"]))
+    available={m["id"] for m in c["media"]}
+    if refs-available: raise Problem("Chương "+str(c["number"])+" có vị trí ảnh/video nhưng thiếu tệp tương ứng.")
+    for m in c["media"]:
+        if m["id"] not in refs: continue
+        src=m["src"]
+        if m["pending"]:
+            ext,data=media_bytes(m["pending"],m["kind"])
+            src="media/"+sid+"-"+hashlib.sha256(data).hexdigest()[:24]+"."+ext
+            if not any(x["path"]==src for x in additions):
+                additions.append({"path":src,"contents":base64.b64encode(data).decode("ascii")})
+        result["media"].append({"id":m["id"],"kind":m["kind"],"src":src,"alt":m["alt"]})
+    return result
+
 def clean_draft(s):
     if not isinstance(s,dict): raise Problem("Bản nháp không hợp lệ.")
     out={"id":valid_id(s.get("id"))}
@@ -121,6 +176,7 @@ def clean_draft(s):
     cs=s.get("chapters",[])
     if not isinstance(cs,list) or len(cs)>1000: raise Problem("Danh sách chương không hợp lệ (tối đa 1000).")
     out["chapters"]=[]
+    used_bytes=[0]
     for c in cs:
         if not isinstance(c,dict): raise Problem("Chương không hợp lệ.")
         n=c.get("number")
@@ -129,7 +185,13 @@ def clean_draft(s):
         if d:
             try: date.fromisoformat(d)
             except ValueError: raise Problem("Ngày đăng không hợp lệ.")
-        out["chapters"].append({"number":n,"title":text(c.get("title",""),300,"Tên chương"),"date":d,"content":text(c.get("content",""),500000,"Nội dung"),"publish":c.get("publish") is True})
+        chapter={"number":n,"title":text(c.get("title",""),300,"Tên chương"),"date":d,"content":text(c.get("content",""),500000,"Nội dung"),"publish":c.get("publish") is True}
+        if c.get("format")=="rich-v1":
+            font=c.get("font","serif"); size=c.get("size",20)
+            if font not in ("serif","sans","book","mono") or type(size) is not int or size not in (16,18,20,22,24,26,28,30):
+                raise Problem("Font hoặc cỡ chữ không hợp lệ.")
+            chapter.update({"format":"rich-v1","font":font,"size":size,"media":clean_chapter_media(c,used_bytes)})
+        out["chapters"].append(chapter)
     if len({c["number"] for c in out["chapters"]})!=len(out["chapters"]): raise Problem("Số chương bị trùng.")
     return out
 
@@ -188,7 +250,8 @@ def publish(payload):
     head,stories=remote()
     current=next((x for x in stories if x["id"]==sid),None)
     if current!=saved["base"]: raise Problem("Truyện công khai đã thay đổi kể từ lúc mở bản nháp. Bản nháp vẫn an toàn; xuất bản bị dừng để tránh ghi đè. Hãy sao lưu, đối chiếu và nhập lại thay đổi.")
-    selected=[{k:c[k] for k in ("number","title","date","content")} for c in story["chapters"] if c["publish"]]
+    additions=[]
+    selected=[public_chapter(c,sid,additions) for c in story["chapters"] if c["publish"]]
     if any(not c["content"].strip() for c in selected): raise Problem("Một chương được chọn xuất bản chưa có nội dung.")
     oldnums={c["number"] for c in (current or {}).get("chapters",[])}
     removed=oldnums-{c["number"] for c in selected}
@@ -197,7 +260,6 @@ def publish(payload):
     public=copy.deepcopy(current or {})
     public.update({k:story[k] for k in ("id","title","author","description","cover","status","genres","demo")})
     public["chapters"]=sorted(selected,key=lambda c:c["number"])
-    additions=[]
     cover=validate_cover(story["pendingCover"])
     if cover:
         ext,data=cover
@@ -211,6 +273,12 @@ def publish(payload):
     additions.append({"path":"stories.json","contents":base64.b64encode(data).decode("ascii")})
     commit=commit_files(head,additions,"Publish story "+sid)
     story["cover"]=public["cover"]; story["pendingCover"]=""
+    for c in story["chapters"]:
+        if not c["publish"] or c.get("format")!="rich-v1": continue
+        pub=next(x for x in selected if x["number"]==c["number"])
+        paths={m["id"]:m["src"] for m in pub.get("media",[])}
+        for m in c.get("media",[]):
+            if m["id"] in paths: m["src"]=paths[m["id"]]; m["pending"]=""
     drafts=read_drafts(); drafts[sid]={"story":story,"base":public}
     try: write_drafts(drafts)
     except OSError: return {"commit":commit,"story":story,"base":public,"warning":"Commit thành công nhưng không lưu được trạng thái bản nháp. Đối chiếu GitHub trước khi thử lại."}
@@ -227,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-Frame-Options","DENY")
-        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://mar2k1.github.io; media-src 'self' data: https://mar2k1.github.io; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
         if extra:
             for k,v in extra.items(): self.send_header(k,v)
         self.end_headers(); self.wfile.write(body)
@@ -245,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(303,b"",extra={"Location":"/","Set-Cookie":"ydadmin="+SESSION+"; HttpOnly; SameSite=Strict; Path=/"})
         if not self.authorized(): return self.reply(403,{"error":"Mở admin bằng chương trình Start-Admin.cmd."})
         try:
-            static={"/":("dashboard.html","text/html"),"/dashboard.js":("dashboard.js","text/javascript"),"/dashboard.css":("dashboard.css","text/css")}
+            static={"/":("dashboard.html","text/html"),"/dashboard.js":("dashboard.js","text/javascript"),"/dashboard.css":("dashboard.css","text/css"),"/chapter-render.js":("chapter-render.js","text/javascript")}
             if path in static:
                 name,kind=static[path]; return self.reply(200,(ROOT/name).read_bytes(),kind+"; charset=utf-8")
             if path=="/api/state":

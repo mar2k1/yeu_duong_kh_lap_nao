@@ -1,21 +1,21 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let published=[],drafts={},current=null,base=null,ci=-1,dirty=false,busy=false;
+let published=[],drafts={},current=null,base=null,ci=-1,dirty=false,busy=false,selection=[0,0];
 const fields=['title','author','description','cover','status'];
 const clone=x=>JSON.parse(JSON.stringify(x));
 const today=()=>new Date().toLocaleDateString('sv-SE');
 function message(s,error=false){$('notice').textContent=s;$('notice').classList.toggle('error',error)}
 async function api(path,body){const r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'Lỗi kết nối');return data}
-function lock(v){busy=v;for(const id of ['newStory','reload','save','publish','discard','deleteStory','newChapter','deleteChapter','preview','clearCover'])$(id).disabled=v;for(const el of $('storyList').querySelectorAll('button'))el.disabled=v}
+function lock(v){busy=v;for(const el of $('chapterEditor').querySelectorAll('input,textarea,select,button'))el.disabled=v;for(const id of ['newStory','reload','save','publish','discard','deleteStory','newChapter','deleteChapter','preview','clearCover'])$(id).disabled=v;for(const el of $('storyList').querySelectorAll('button'))el.disabled=v}
 function mark(){dirty=true;$('draftStatus').textContent='Có thay đổi chưa lưu'}
-function flush(){if(!current)return;for(const k of fields)current[k]=$(k).value;current.genres=$('genres').value.split(',').map(x=>x.trim()).filter(Boolean);current.demo=$('demo').checked;const c=current.chapters[ci];if(c){c.number=Number($('number').value);c.title=$('chapterTitle').value;c.date=$('date').value;c.content=$('content').value;c.publish=$('publishChapter').checked}}
+function flush(){if(!current)return;for(const k of fields)current[k]=$(k).value;current.genres=$('genres').value.split(',').map(x=>x.trim()).filter(Boolean);current.demo=$('demo').checked;const c=current.chapters[ci];if(c){c.number=Number($('number').value);c.title=$('chapterTitle').value;c.date=$('date').value;c.content=$('content').value;c.publish=$('publishChapter').checked;if(c.format==='rich-v1'||$('chapterFont').value!=='serif'||Number($('chapterSize').value)!==20){c.format='rich-v1';c.font=$('chapterFont').value;c.size=Number($('chapterSize').value);c.media=c.media||[]}}}
 function canLeave(){return !dirty||confirm('Có thay đổi chưa lưu. Rời bản đang soạn?')}
 function list(){const el=$('storyList');el.replaceChildren();const ids=[...new Set([...Object.keys(drafts),...published.map(s=>s.id)])];for(const id of ids){const s=drafts[id]?.story||published.find(x=>x.id===id);const b=document.createElement('button');b.textContent=(s.title||'Chưa đặt tên')+(drafts[id]?' · Bản nháp':' · Công khai');b.classList.toggle('active',current?.id===id);b.disabled=busy;b.onclick=()=>{if(!busy&&canLeave())openStory(id)};el.append(b)}}
 function openStory(id){const d=drafts[id];const s=published.find(x=>x.id===id);base=clone(d?d.base:s||null);current=d?clone(d.story):{...clone(s),pendingCover:'',chapters:(s.chapters||[]).map(c=>({...c,publish:true}))};ci=current.chapters.length?0:-1;dirty=false;paint();list()}
 function paint(){if(!current)return;$('workspace').hidden=false;$('deleteStory').hidden=!base;$('storyHeading').textContent=current.title||'Truyện mới';for(const k of fields)$(k).value=current[k]|| (k==='status'?'ongoing':'');$('genres').value=(current.genres||[]).join(', ');$('demo').checked=!!current.demo;$('coverFile').value='';coverPreview();chapterOptions();showChapter();$('draftStatus').textContent=dirty?'Có thay đổi chưa lưu':drafts[current.id]?'Đã lưu bản nháp cục bộ':'Bản công khai'}
 function coverPreview(){const img=$('coverPreview');img.hidden=!current.pendingCover;if(current.pendingCover)img.src=current.pendingCover;else img.removeAttribute('src')}
 function chapterOptions(){const select=$('chapterList');select.replaceChildren();current.chapters.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent='Chương '+c.number+' · '+(c.title||'Chưa đặt tên')+(c.publish?' · Công khai khi xuất bản':' · Riêng tư');select.append(o)});select.selectedIndex=ci}
-function showChapter(){const c=current.chapters[ci];$('chapterEditor').hidden=!c;$('previewPaper').hidden=true;if(!c)return;$('number').value=c.number;$('chapterTitle').value=c.title;$('date').value=c.date;$('content').value=c.content;$('publishChapter').checked=c.publish}
+function showChapter(){const c=current.chapters[ci];$('chapterEditor').hidden=!c;$('previewPaper').hidden=true;if(!c)return;$('number').value=c.number;$('chapterTitle').value=c.title;$('date').value=c.date;$('content').value=c.content;$('publishChapter').checked=c.publish;$('chapterFont').value=c.font||'serif';$('chapterSize').value=String(c.size||20);$('chapterImage').value='';$('chapterVideo').value='';selection=[0,0];mediaList()}
 async function refresh(){lock(true);try{const state=await api('state');published=state.stories;drafts=state.drafts;$('identity').textContent='GitHub: '+state.user+' · Phiên cục bộ';message('Đã tải kho truyện. Bản nháp chỉ lưu trên máy.');if(current&&(drafts[current.id]||published.some(s=>s.id===current.id)))openStory(current.id);else if(Object.keys(drafts).length||published.length)openStory(Object.keys(drafts)[0]||published[0].id);else{$('workspace').hidden=true;current=null;list()}}catch(e){message(e.message,true)}finally{lock(false)}}
 $('reload').onclick=()=>{if(canLeave())refresh()};
 $('newStory').onclick=()=>{if(!canLeave())return;base=null;current={id:'truyen-'+crypto.randomUUID(),title:'',author:'',description:'',genres:[],status:'ongoing',cover:'',pendingCover:'',demo:false,chapters:[]};ci=-1;dirty=true;paint();list();$('title').focus()};
@@ -25,7 +25,51 @@ $('deleteChapter').onclick=()=>{if(!confirm('Xóa chương khỏi bản đang so
 for(const id of [...fields,'genres','demo','number','chapterTitle','date','content','publishChapter'])$(id).addEventListener('input',mark);
 $('coverFile').onchange=async()=>{const f=$('coverFile').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>2*1024*1024){message('Ảnh cần là PNG/JPEG/WebP, không quá 2 MB.',true);return}const chosen=current.id;const r=new FileReader();r.onload=()=>{if(current?.id===chosen){current.pendingCover=r.result;coverPreview();mark()}};r.readAsDataURL(f)};
 $('clearCover').onclick=()=>{current.pendingCover='';$('coverFile').value='';coverPreview();mark()};
-$('preview').onclick=()=>{flush();const c=current.chapters[ci];$('previewPaper').textContent='Chương '+c.number+' · '+c.title+'\n\n'+c.content;$('previewPaper').hidden=false};
+$('preview').onclick=()=>{flush();const c=current.chapters[ci];window.YDChapter.render($('previewPaper'),c,{local:true,base:'https://mar2k1.github.io/yeu_duong_kh_lap_nao/'});$('previewPaper').hidden=false};
+function activeRich(){const c=current?.chapters[ci];if(!c)return null;c.format='rich-v1';c.font=$('chapterFont').value;c.size=Number($('chapterSize').value);c.media=c.media||[];return c}
+function remember(){const t=$('content');selection=[t.selectionStart,t.selectionEnd]}
+for(const event of ['select','click','keyup','input','blur'])$('content').addEventListener(event,remember);
+function insertMarkup(open,close=''){
+  if(busy||!activeRich())return;
+  const t=$('content'),a=Math.min(selection[0],t.value.length),b=Math.min(selection[1],t.value.length),chosen=t.value.slice(a,b);
+  t.setRangeText(open+chosen+close,a,b,'end');t.focus();
+  t.setSelectionRange(a+open.length,a+open.length+chosen.length);remember();mark()
+}
+for(const b of $('formatToolbar').querySelectorAll('[data-format]'))b.onclick=()=>insertMarkup('['+b.dataset.format+']','[/'+b.dataset.format+']');
+$('selectionFont').onchange=()=>{const v=$('selectionFont').value;if(v)insertMarkup('[font='+v+']','[/font]');$('selectionFont').value=''};
+$('selectionSize').onchange=()=>{const v=$('selectionSize').value;if(v)insertMarkup('[size='+v+']','[/size]');$('selectionSize').value=''};
+for(const id of ['chapterFont','chapterSize'])$(id).onchange=()=>{activeRich();mark()};
+function mediaList(){
+  const root=$('chapterMediaList');root.replaceChildren();
+  for(const m of current?.chapters[ci]?.media||[]){
+    const row=document.createElement('div');row.className='media-row';
+    const name=document.createElement('span');name.textContent=(m.kind==='video'?'Video':'Ảnh')+' · '+(m.alt||m.id.slice(0,12))+(m.pending?' · Tệp cục bộ':' · Đã tải lên');row.append(name);
+    const caption=document.createElement('button');caption.type='button';caption.textContent='Chú thích';caption.onclick=()=>{if(busy)return;const v=prompt('Chú thích ảnh/video',m.alt||'');if(v!==null){m.alt=v.slice(0,500);mark();mediaList()}};row.append(caption);
+    const insert=document.createElement('button');insert.type='button';insert.textContent='Chèn lại';insert.onclick=()=>insertMarkup('\n[[media:'+m.id+']]\n');row.append(insert);
+    const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='Bỏ tệp';remove.onclick=()=>{if(busy||!confirm('Bỏ tệp và mọi vị trí chèn của tệp này trong chương?'))return;const c=current.chapters[ci];c.media=c.media.filter(x=>x.id!==m.id);$('content').value=$('content').value.split('[[media:'+m.id+']]').join('');remember();mark();mediaList()};row.append(remove);root.append(row)
+  }
+}
+async function attach(input,kind){
+  const f=input.files[0];input.value='';if(!f||busy)return;
+  const types=kind==='image'?['image/png','image/jpeg','image/webp']:['video/mp4','video/webm'];
+  const limit=(kind==='image'?2:20)*1024*1024;
+  if(!types.includes(f.type)||f.size===0||f.size>limit){message('Định dạng hoặc dung lượng tệp không hợp lệ.',true);return}
+  const chapter=activeRich();if(!chapter)return;
+  const story=current;
+  const bytes=story.chapters.flatMap(c=>c.media||[]).reduce((n,m)=>n+(m.pending?Math.ceil(m.pending.split(',')[1].length*3/4):0),0);
+  if(bytes+f.size>40*1024*1024){message('Tổng tệp chưa xuất bản vượt 40 MB/truyện.',true);return}
+  if(chapter.media.length>=100){message('Tối đa 100 tệp mỗi chương.',true);return}
+  lock(true);
+  try{
+    const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('Không đọc được tệp'));r.readAsDataURL(f)});
+    if(current!==story||current.chapters[ci]!==chapter)return;
+    const m={id:'m-'+crypto.randomUUID(),kind,src:'',pending:data,alt:f.name.slice(0,500)};
+    chapter.media.push(m);
+    lock(false);insertMarkup('\n[[media:'+m.id+']]\n');mediaList();message('Đã chèn tệp. Hãy lưu bản nháp; tệp chưa được gửi lên GitHub.')
+  }catch(e){message(e.message,true)}finally{lock(false)}
+}
+$('chapterImage').onchange=e=>attach(e.target,'image');
+$('chapterVideo').onchange=e=>attach(e.target,'video');
 $('save').onclick=async()=>{flush();lock(true);try{const d=await api('save',{story:current,base});drafts[current.id]=d;current=clone(d.story);base=clone(d.base);dirty=false;paint();list();message('Đã lưu bản nháp trên máy. Website không thay đổi.')}catch(e){message(e.message,true)}finally{lock(false)}};
 $('discard').onclick=async()=>{if(!confirm('Bỏ bản nháp cục bộ? Bản công khai không thay đổi.'))return;lock(true);try{await api('discard',{id:current.id});delete drafts[current.id];const s=published.find(x=>x.id===current.id);dirty=false;if(s)openStory(s.id);else{current=null;base=null;$('workspace').hidden=true;list()}message('Đã bỏ bản nháp cục bộ.')}catch(e){message(e.message,true)}finally{lock(false)}};
 $('publish').onclick=async()=>{flush();const nums=new Set(current.chapters.filter(c=>c.publish).map(c=>c.number));const removed=(base?.chapters||[]).filter(c=>!nums.has(c.number));if(removed.length&&!confirm('Các chương sau sẽ bị gỡ khỏi bản công khai: '+removed.map(c=>c.number).join(', ')+'. Đồng ý?'))return;if(!confirm('Xuất bản truyện "'+current.title+'" với '+nums.size+' chương đã chọn lên GitHub công khai?'))return;lock(true);try{const r=await api('publish',{story:current,base,allowRemove:removed.length>0});current=r.story;base=r.base;drafts[current.id]={story:clone(current),base:clone(base)};published=[base,...published.filter(s=>s.id!==base.id)];dirty=false;paint();list();message('GitHub đã nhận commit '+r.commit.oid+'. Kiểm tra Actions để xác nhận Pages triển khai.'+(r.warning?'\n'+r.warning:''))}catch(e){message(e.message+' Bản nháp có thể đã được lưu; kiểm tra GitHub nếu kết quả commit không rõ.',true)}finally{lock(false)}};
