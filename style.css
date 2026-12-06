@@ -34,3 +34,6 @@
 .yd-media img,.yd-media video{display:block;max-width:100%;width:auto;max-height:75vh;margin:0 auto;border-radius:8px}
 .yd-media video{width:100%;background:#111;-webkit-touch-callout:default}
 .yd-media figcaption{font-size:.8em;opacity:.8;margin:.5em 0}
+
+/* Synopsis media and formatting. */
+.story-description.yd-chapter{--yd-base:16px;max-width:100%}.story-description .yd-media{max-width:850px;margin-inline:auto}.story-description .yd-media video{max-height:65vh}
