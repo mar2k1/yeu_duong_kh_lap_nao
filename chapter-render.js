@@ -24,7 +24,8 @@ window.YDChapter=(()=>{
       if(m[1]){
         const item=media.get(m[1]);let url='';
         if(item&&options.local&&typeof item.pending==='string'&&/^data:(image\/(?:png|jpeg|webp)|video\/(?:mp4|webm));base64,[A-Za-z0-9+/=]+$/.test(item.pending))url=item.pending;
-        else if(item&&pathOK(item.src))url=(options.base||'')+item.src;
+        else if(item&&typeof item.signed==='string'){try{const u=new URL(item.signed),base=new URL(window.YD_CONFIG.url);if(u.origin===base.origin&&u.pathname.startsWith('/storage/v1/object/sign/yd-private/'))url=u.href}catch{}}
+        else if(item&&options.local&&pathOK(item.src))url=(options.base||'')+item.src;
         if(!url||!['image','video'].includes(item?.kind)){appendText('[Tệp chưa có]');continue}
         const figure=document.createElement('figure');figure.className='yd-media';
         const el=document.createElement(item.kind==='video'?'video':'img');
