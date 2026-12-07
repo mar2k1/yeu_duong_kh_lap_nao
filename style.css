@@ -39,3 +39,5 @@
 .story-description.yd-chapter{--yd-base:16px;max-width:100%}.story-description .yd-media{max-width:850px;margin-inline:auto}.story-description .yd-media video{max-height:65vh}
 
 .yd-gate{max-width:480px;margin:50px auto;padding:28px;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:16px;align-items:flex-start}.yd-watermark{font:12px/1.5 Arial,sans-serif;opacity:.58;text-align:right;letter-spacing:.025em;margin:0 0 16px;overflow-wrap:anywhere}.header-actions{flex-wrap:wrap}
+
+.yd-view-count{display:inline-flex;align-items:center;gap:5px;margin-inline-start:12px;vertical-align:middle;white-space:nowrap}.yd-view-count svg{flex:none}

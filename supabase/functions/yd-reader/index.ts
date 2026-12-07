@@ -67,7 +67,10 @@ Deno.serve(async req=>{
   const s=row.document, chapters=Array.isArray(s.chapters)?s.chapters:[];
   const meta=chapters.map((c:any)=>({number:c.number,title:c.title,date:c.date}));
   if(action==="detail"){
-   return response({story:{id:sid,title:s.title,author:s.author,cover:s.cover,genres:s.genres,status:s.status,demo:s.demo,description:s.description,descriptionRich:await signed(s.descriptionRich),chapters:meta},readerCode:profile.reader_code});
+   const descriptionRich=await signed(s.descriptionRich);
+   const views=check(await db.rpc("yd_count_story_view",{p_story:sid,p_user:uid}));
+   if(views===null)throw new Fault("blocked",403);
+   return response({story:{views,id:sid,title:s.title,author:s.author,cover:s.cover,genres:s.genres,status:s.status,demo:s.demo,description:s.description,descriptionRich,chapters:meta},readerCode:profile.reader_code});
   }
   if(action==="favorite"){
    if(typeof b.value!=="boolean")throw new Fault("value",400);
