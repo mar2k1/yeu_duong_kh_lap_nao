@@ -5,64 +5,66 @@ from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from urllib.parse import urlsplit
-from datetime import date
+from datetime import date, datetime, timezone
+from urllib.parse import quote, urlencode
+from getpass import getpass
+from maintenance import Client, Problem, backup
 
 OWNER="mar2k1"
 REPO=OWNER+"/yeu_duong_kh_lap_nao"
 BRANCH="main"
 ROOT=Path(__file__).resolve().parent
 STORE=Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local"/"share")))/"YeuDuongAdmin"
-DRAFTS=STORE/"drafts.json"
+DRAFTS=STORE/"drafts-v2.json"
+PROJECT="https://qpfwtngmoegqymnjqhah.supabase.co"
+DB=None
 SESSION=secrets.token_urlsafe(32)
 LAUNCH=secrets.token_urlsafe(32)
 MAX_BODY=64*1024*1024
 MAX_MEDIA_TOTAL=40*1024*1024
-class Problem(Exception): pass
-
-def gh(endpoint, body=None, method="POST"):
-    args=["gh","api","--hostname","github.com",endpoint]
-    if body is not None: args+=["--method",method,"--input","-"]
-    try:
-        p=subprocess.run(args,input=None if body is None else json.dumps(body,ensure_ascii=False).encode("utf-8"),capture_output=True,timeout=60,check=False)
-    except (OSError,subprocess.TimeoutExpired):
-        raise Problem("Không kết nối được GitHub CLI. Kiểm tra mạng và gh auth status.")
-    if p.returncode:
-        # Report only the operation and HTTP status; never expose credentials or raw CLI output.
-        diagnostic=p.stderr.decode("utf-8",errors="replace")
-        status=re.search(r"\bHTTP\s+(\d{3})\b",diagnostic)
-        code="HTTP "+status.group(1) if status else "không có mã HTTP"
-        operation=method if body is not None else "GET"
-        operation+=" "+endpoint.split("?")[0].split("/git/")[0]
-        if "/git/" in endpoint:
-            operation+=" /git/"+endpoint.split("/git/")[1].split("/")[0]
-        tips={"401":"Đăng nhập lại GitHub CLI.","403":"Kiểm tra quyền ghi hoặc giới hạn API.","404":"Kiểm tra quyền truy cập repository.","409":"Nhánh đã thay đổi; tải lại và đối chiếu.","422":"GitHub từ chối dữ liệu hoặc cập nhật nhánh; kiểm tra quy tắc nhánh."}
-        raise Problem("GitHub: "+code+" tại "+operation+". "+tips.get(status.group(1) if status else "", "Kiểm tra mạng và gh auth status.")+" Không tự động thử ghi lại.")
-    try: result=json.loads(p.stdout)
-    except ValueError: raise Problem("GitHub trả về dữ liệu không hợp lệ.")
-    if isinstance(result,dict) and result.get("errors"):
-        raise Problem("GitHub không chấp nhận commit. Có thể nhánh đã đổi hoặc tài khoản thiếu quyền ghi.")
-    return result
-
 def identity():
-    user=gh("user")
-    if user.get("login","").lower()!=OWNER.lower():
-        raise Problem("Hãy đăng nhập đúng tài khoản "+OWNER+" bằng GitHub CLI.")
-    info=gh("repos/"+REPO)
-    if not info.get("permissions",{}).get("push"):
-        raise Problem("Tài khoản không có quyền ghi repository.")
-    return user["login"]
+    if DB is None: raise Problem("Admin chưa kết nối Supabase.")
+    return "Supabase · project đã kết nối"
 
 def remote():
-    head=gh("repos/"+REPO+"/git/ref/heads/"+BRANCH)["object"]["sha"]
-    item=gh("repos/"+REPO+"/contents/stories.json?ref="+head)
-    if item.get("encoding")!="base64":
-        blob=gh("repos/"+REPO+"/git/blobs/"+item["sha"])
-        if blob.get("encoding")!="base64": raise Problem("Không đọc được stories.json.")
-        item=blob
-    stories=json.loads(base64.b64decode(item["content"]).decode("utf-8"))
-    if not isinstance(stories,list) or any(not isinstance(x,dict) or not isinstance(x.get("id"),str) for x in stories):
-        raise Problem("stories.json sai định dạng; không ghi đè.")
-    return head,stories
+    rows=DB.rows("yd_stories","id")
+    stories=[x["document"] for x in rows]
+    if any(not isinstance(x,dict) or not isinstance(x.get("id"),str) for x in stories):
+        raise Problem("Dữ liệu Supabase không hợp lệ.")
+    return {r["id"]:r["updated_at"] for r in rows},stories
+
+def media_type(path):
+    return {"jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png","webp":"image/webp","mp4":"video/mp4","webm":"video/webm"}.get(path.rsplit(".",1)[-1])
+
+def upload_files(additions):
+    for item in additions:
+        path=item["path"]
+        bucket="yd-covers" if path.startswith("covers/") else "yd-private"
+        raw=base64.b64decode(item["contents"],validate=True)
+        kind=media_type(path)
+        if not kind: raise Problem("Tệp không được hỗ trợ.")
+        DB.call("/storage/v1/object/"+bucket+"/"+quote(path,safe="/"),"POST",raw,{"Content-Type":kind,"x-upsert":"true"})
+
+def verify_media(document):
+    for rich in [document.get("descriptionRich") or {},*document.get("chapters",[])]:
+        for item in rich.get("media",[]):
+            DB.download("yd-private",item["src"])
+
+def row_path(sid,version=None):
+    q={"id":"eq."+valid_id(sid)}
+    if version is not None:q["updated_at"]="eq."+version
+    return "/rest/v1/yd_stories?"+urlencode(q)
+
+def store_story(sid,document,version):
+    if len(json.dumps(document,ensure_ascii=False).encode("utf-8"))>8*1024*1024:
+        raise Problem("Truyện vượt giới hạn 8 MB.")
+    data={"id":sid,"document":document,"updated_at":datetime.now(timezone.utc).isoformat()}
+    method="POST" if version is None else "PATCH"
+    path="/rest/v1/yd_stories" if version is None else row_path(sid,version)
+    rows=DB.call(path,method,data,{"Prefer":"return=representation"})
+    if not isinstance(rows,list) or len(rows)!=1 or rows[0].get("document")!=document:
+        raise Problem("Dữ liệu đã thay đổi hoặc chưa xác nhận được lần xuất bản. Tải lại và đối chiếu.")
+    return {"oid":rows[0]["updated_at"],"url":PROJECT}
 
 def read_drafts():
     if not DRAFTS.exists(): return {}
@@ -212,20 +214,7 @@ def save(payload):
     write_drafts(drafts)
     return drafts[sid]
 
-def commit_files(head, additions, message):
-    """Create one commit and update main without force; do not overwrite concurrent changes."""
-    root="repos/"+REPO+"/git/"
-    previous=gh(root+"commits/"+head)
-    entries=[]
-    for item in additions:
-        blob=gh(root+"blobs",{"content":item["contents"],"encoding":"base64"})
-        entries.append({"path":item["path"],"mode":"100644","type":"blob","sha":blob["sha"]})
-    tree=gh(root+"trees",{"base_tree":previous["tree"]["sha"],"tree":entries})
-    result=gh(root+"commits",{"message":message,"tree":tree["sha"],"parents":[head]})
-    latest=gh(root+"ref/heads/"+BRANCH)["object"]["sha"]
-    if latest!=head: raise Problem("Nhánh công khai đã đổi; không xuất bản đè. Hãy tải lại và đối chiếu.")
-    gh(root+"refs/heads/"+BRANCH,{"sha":result["sha"],"force":False},method="PATCH")
-    return {"oid":result["sha"],"url":"https://github.com/"+REPO+"/commit/"+result["sha"]}
+
 
 def delete_story(payload):
     """Remove only from the published catalog; keep a local private copy."""
@@ -240,12 +229,14 @@ def delete_story(payload):
     if saved["story"]["id"]!=sid or saved["base"]!=public: raise Problem("Bản nháp đang xung đột; không xóa.")
     remaining=[x for x in stories if x["id"]!=sid]
     data=(json.dumps(remaining,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
-    commit=commit_files(head,[{"path":"stories.json","contents":base64.b64encode(data).decode("ascii")}],"Unpublish story "+sid)
+    rows=DB.call(row_path(sid,head[sid]),"DELETE",extra={"Prefer":"return=representation"})
+    if not isinstance(rows,list) or len(rows)!=1: raise Problem("Truyện đã thay đổi; không gỡ.")
+    commit={"oid":"đã gỡ","url":PROJECT}
     draft=saved["story"]
     for c in draft["chapters"]: c["publish"]=False
     drafts=read_drafts(); drafts[sid]={"story":draft,"base":None}
     try: write_drafts(drafts)
-    except OSError: return {"commit":commit,"story":draft,"base":None,"warning":"Đã gỡ truyện khỏi website, nhưng chưa cập nhật được bản nháp. Kiểm tra GitHub trước khi thao tác tiếp."}
+    except OSError: return {"commit":commit,"story":draft,"base":None,"warning":"Đã gỡ truyện khỏi website, nhưng chưa cập nhật được bản nháp. Kiểm tra Supabase trước khi thao tác tiếp."}
     return {"commit":commit,"story":draft,"base":None}
 
 def publish(payload):
@@ -274,14 +265,18 @@ def publish(payload):
     if cover:
         ext,data=cover
         path="covers/"+sid+"-"+hashlib.sha256(data).hexdigest()[:16]+"."+ext
-        public["cover"]=path
+        public["cover"]=PROJECT+"/storage/v1/object/public/yd-covers/"+path
         additions.append({"path":path,"contents":base64.b64encode(data).decode("ascii")})
     if current is None: stories.insert(0,public)
     else: stories=[public if x["id"]==sid else x for x in stories]
     data=(json.dumps(stories,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
     if len(data)>8*1024*1024: raise Problem("Kho truyện đã vượt giới hạn 8 MB của phiên bản admin này.")
     additions.append({"path":"stories.json","contents":base64.b64encode(data).decode("ascii")})
-    commit=commit_files(head,additions,"Publish story "+sid)
+    if public["cover"].startswith("covers/"):
+        raise Problem("Ảnh bìa cũ trên GitHub cần tải lại hoặc thay bằng URL HTTPS.")
+    upload_files(additions)
+    verify_media(public)
+    commit=store_story(sid,public,head.get(sid))
     story["cover"]=public["cover"]; story["pendingCover"]=""
     if story.get("descriptionRich"):
         paths={m["id"]:m["src"] for m in public["descriptionRich"]["media"]}
@@ -295,7 +290,7 @@ def publish(payload):
             if m["id"] in paths: m["src"]=paths[m["id"]]; m["pending"]=""
     drafts=read_drafts(); drafts[sid]={"story":story,"base":public}
     try: write_drafts(drafts)
-    except OSError: return {"commit":commit,"story":story,"base":public,"warning":"Commit thành công nhưng không lưu được trạng thái bản nháp. Đối chiếu GitHub trước khi thử lại."}
+    except OSError: return {"commit":commit,"story":story,"base":public,"warning":"Xuất bản thành công nhưng không lưu được trạng thái bản nháp. Đối chiếu GitHub trước khi thử lại."}
     return {"commit":commit,"story":story,"base":public}
 
 class Handler(BaseHTTPRequestHandler):
@@ -330,6 +325,9 @@ class Handler(BaseHTTPRequestHandler):
             static={"/":("dashboard.html","text/html"),"/dashboard.js":("dashboard.js","text/javascript"),"/dashboard.css":("dashboard.css","text/css"),"/chapter-render.js":("chapter-render.js","text/javascript")}
             if path in static:
                 name,kind=static[path]; return self.reply(200,(ROOT/name).read_bytes(),kind+"; charset=utf-8")
+            if re.fullmatch(r"/media/[a-zA-Z0-9_-]+-[a-f0-9]{24}\.(jpg|png|webp|mp4|webm)",path):
+                return self.reply(200,DB.download("yd-private",path[1:]),media_type(path))
+            if path=="/api/readers": return self.reply(200,{"readers":DB.readers()})
             if path=="/api/state":
                 user=identity(); _,stories=remote()
                 return self.reply(200,{"user":user,"stories":stories,"drafts":read_drafts()})
@@ -348,17 +346,30 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=="/api/save": result=save(payload)
             elif self.path=="/api/publish": result=publish(payload)
             elif self.path=="/api/delete-story": result=delete_story(payload)
+            elif self.path=="/api/block-reader":
+                if type(payload.get("blocked")) is not bool: raise Problem("Trạng thái không hợp lệ.")
+                result=DB.block(payload.get("userId",""),payload["blocked"])
+            elif self.path=="/api/backup": result={"path":backup(DB)}
             elif self.path=="/api/discard":
                 sid=valid_id(payload.get("id")); drafts=read_drafts(); drafts.pop(sid,None); write_drafts(drafts); result={"ok":True}
             else: return self.reply(404,{"error":"Không tìm thấy."})
             return self.reply(200,result)
         except (Problem,OSError,ValueError,KeyError,TypeError) as e:
-            return self.reply(400,{"error":str(e) if isinstance(e,Problem) else "Không hoàn thành thao tác. Kiểm tra dữ liệu và GitHub trước khi thử lại."})
+            return self.reply(400,{"error":str(e) if isinstance(e,Problem) else "Không hoàn thành thao tác. Kiểm tra dữ liệu và Supabase trước khi thử lại."})
 
 def main():
-    if not shutil.which("gh"): sys.exit("Cần cài GitHub CLI (gh).")
-    try: identity()
-    except Problem as e: sys.exit(str(e))
+    global DB
+    print("Admin 2.0 thử nghiệm. Chỉ nhập secret key Supabase trên máy tin cậy; không gửi qua chat.")
+    if not sys.stdin.isatty(): sys.exit("Hãy mở Start-Admin.cmd trong cửa sổ dòng lệnh.")
+    try:
+        DB=Client(PROJECT,getpass("Supabase secret key: ").strip())
+        remote()
+        STORE.mkdir(parents=True,exist_ok=True)
+        if not DRAFTS.exists() and (STORE/"drafts.json").is_file():
+            shutil.copyfile(STORE/"drafts.json",DRAFTS)
+            print("Đã sao chép bản nháp v1 sang drafts-v2.json; giữ nguyên bản gốc.")
+    except (Problem,OSError,ValueError,KeyError) as e:
+        sys.exit(str(e) if isinstance(e,Problem) else "Không kết nối được Supabase.")
     server=HTTPServer(("127.0.0.1",0),Handler)
     print("Admin riêng tư đang chạy. Đóng cửa sổ này để dừng.")
     print("Bản nháp lưu tại:",DRAFTS)

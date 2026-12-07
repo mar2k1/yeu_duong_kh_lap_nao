@@ -1,11 +1,3 @@
-# Yêu Đương Không Lắp Não
+# Admin 2.0 PREVIEW
 
-Website đọc truyện tĩnh, miễn phí trên GitHub Pages.
-
-## Triển khai
-Settings → Pages → Build and deployment → Deploy from a branch → main → / (root) → Save.
-
-## Đăng truyện
-Mở editor.html, soạn truyện và chương, xuất stories.json rồi thay file tương ứng trên GitHub. Các thay đổi chỉ xuất bản sau khi commit. Không đưa bản nháp riêng tư hay token vào repo công khai. Hai truyện ban đầu chỉ là dữ liệu mẫu.
-
-Tiến độ đọc và yêu thích được lưu trên thiết bị. Không có backend, đăng nhập, bình luận hay đồng bộ giữa thiết bị.
+Nhánh riêng, chưa thay thế Admin 1.3. Chỉ dùng trên máy tin cậy. Giải nén ZIP, chạy admin/Start-Admin.cmd, nhập secret key Supabase tại dòng lệnh; không ghi khóa ra file, không gửi qua chat. Khóa này có quyền toàn project. Mỗi lần mở cần nhập lại. Không chạy đồng thời nhiều bản Admin. Dữ liệu bản nháp v1 được sao chép sang drafts-v2.json lần đầu, không xóa gốc. Nếu bản công khai hoặc bản nháp thay đổi giữa hai hệ thống, đối chiếu trước khi xuất bản. Ảnh/video cũ chỉ nằm trên GitHub cần tải lại vào Supabase (bản hiện tại chưa có media). Không xuất bản nội dung mới bằng Admin v1 sau chuyển đổi. Admin 2.0 xuất bản trực tiếp vào Supabase, kiểm tra bản công khai trước khi ghi và điều kiện updated_at; nếu tải media thành công nhưng ghi truyện thất bại, media thừa có thể còn lại. Media riêng tư được tải qua localhost cho xem trước. Quản lý độc giả và backup ZIP có trong dashboard. Backup không mã hóa, không phải snapshot nhất quán, không có chức năng khôi phục tự động, không chứa thông tin xác thực Google. Không tải ZIP lên GitHub. Chưa kiểm thử end-to-end, chưa đưa vào sử dụng chính thức. Không bật Pages cho nhánh này.
