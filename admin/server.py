@@ -167,6 +167,8 @@ def clean_draft(s):
         out[k]=text(s.get(k,""),lim,k)
     if out["cover"] and not re.fullmatch(r"(?:https://[^\s]+|covers/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))",out["cover"]):
         raise Problem("Ảnh bìa cần URL HTTPS hoặc đường dẫn covers/ hợp lệ.")
+    out["theme"]=s.get("theme") or "default"
+    if out["theme"] not in ("default","dark-romance","quynh","vintage","youth","romantic","minimal"): raise Problem("Theme không hợp lệ.")
     out["status"]=s.get("status")
     if out["status"] not in ("ongoing","complete"): raise Problem("Trạng thái truyện không hợp lệ.")
     genres=s.get("genres",[])
@@ -255,7 +257,7 @@ def publish(payload):
     if removed and payload.get("allowRemove") is not True:
         raise Problem("Có chương công khai sẽ bị gỡ; cần xác nhận riêng.")
     public=copy.deepcopy(current or {})
-    public.update({k:story[k] for k in ("id","title","author","description","cover","status","genres","demo")})
+    public.update({k:story[k] for k in ("id","title","author","description","cover","status","genres","demo","theme")})
     public["chapters"]=sorted(selected,key=lambda c:c["number"])
     if story.get("descriptionRich"):
         intro=public_chapter({**story["descriptionRich"],"number":0,"title":"","date":"","content":story["description"]},sid,additions)
@@ -327,6 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                 name,kind=static[path]; return self.reply(200,(ROOT/name).read_bytes(),kind+"; charset=utf-8")
             if re.fullmatch(r"/media/[a-zA-Z0-9_-]+-[a-f0-9]{24}\.(jpg|png|webp|mp4|webm)",path):
                 return self.reply(200,DB.download("yd-private",path[1:]),media_type(path))
+            if path=="/api/views": return self.reply(200,{"views":DB.call("/rest/v1/yd_story_views?select=story_id,views")})
             if path=="/api/readers": return self.reply(200,{"readers":DB.readers()})
             if path=="/api/state":
                 user=identity(); _,stories=remote()
@@ -349,6 +352,12 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/block-reader":
                 if type(payload.get("blocked")) is not bool: raise Problem("Trạng thái không hợp lệ.")
                 result=DB.block(payload.get("userId",""),payload["blocked"])
+            elif self.path=="/api/set-views":
+                sid=valid_id(payload.get("id")); value=payload.get("views")
+                if type(value) is not int or not 0<=value<=1000000000: raise Problem("Lượt xem phải là số nguyên từ 0 đến 1 tỷ.")
+                result=DB.call("/rest/v1/yd_story_views?on_conflict=story_id","POST",{"story_id":sid,"views":value},{"Prefer":"resolution=merge-duplicates,return=representation"})
+                if not isinstance(result,list) or len(result)!=1: raise Problem("Chưa xác nhận được lượt xem.")
+                result={"views":result[0]["views"]}
             elif self.path=="/api/backup": result={"path":backup(DB)}
             elif self.path=="/api/discard":
                 sid=valid_id(payload.get("id")); drafts=read_drafts(); drafts.pop(sid,None); write_drafts(drafts); result={"ok":True}

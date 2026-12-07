@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let published=[],drafts={},current=null,base=null,ci=-1,dirty=false,busy=false,selection=[0,0];
-const fields=['title','author','description','cover','status'];
+const fields=['title','author','description','cover','status','theme'];
 const clone=x=>JSON.parse(JSON.stringify(x));
 const today=()=>new Date().toLocaleDateString('sv-SE');
 function message(s,error=false){$('notice').textContent=s;$('notice').classList.toggle('error',error)}
@@ -12,7 +12,7 @@ function flush(){if(!current)return;for(const k of fields)current[k]=$(k).value;
 function canLeave(){return !dirty||confirm('Có thay đổi chưa lưu. Rời bản đang soạn?')}
 function list(){const el=$('storyList');el.replaceChildren();const ids=[...new Set([...Object.keys(drafts),...published.map(s=>s.id)])];for(const id of ids){const s=drafts[id]?.story||published.find(x=>x.id===id);const b=document.createElement('button');b.textContent=(s.title||'Chưa đặt tên')+(drafts[id]?' · Bản nháp':' · Công khai');b.classList.toggle('active',current?.id===id);b.disabled=busy;b.onclick=()=>{if(!busy&&canLeave())openStory(id)};el.append(b)}}
 function openStory(id){const d=drafts[id];const s=published.find(x=>x.id===id);base=clone(d?d.base:s||null);current=d?clone(d.story):{...clone(s),pendingCover:'',chapters:(s.chapters||[]).map(c=>({...c,publish:true}))};ci=current.chapters.length?0:-1;dirty=false;paint();list()}
-function paint(){if(!current)return;$('workspace').hidden=false;$('deleteStory').hidden=!base;$('storyHeading').textContent=current.title||'Truyện mới';for(const k of fields)$(k).value=current[k]|| (k==='status'?'ongoing':'');$('genres').value=(current.genres||[]).join(', ');$('demo').checked=!!current.demo;$('coverFile').value='';coverPreview();showIntro();chapterOptions();showChapter();$('draftStatus').textContent=dirty?'Có thay đổi chưa lưu':drafts[current.id]?'Đã lưu bản nháp cục bộ':'Bản công khai'}
+function paint(){if(!current)return;$('workspace').hidden=false;$('deleteStory').hidden=!base;$('storyHeading').textContent=current.title||'Truyện mới';$('viewValue').value='';$('viewValue').disabled=!base;$('setViews').disabled=!base;for(const k of fields)$(k).value=current[k]|| (k==='status'?'ongoing':k==='theme'?'default':'');$('genres').value=(current.genres||[]).join(', ');$('demo').checked=!!current.demo;$('coverFile').value='';coverPreview();showIntro();chapterOptions();showChapter();$('draftStatus').textContent=dirty?'Có thay đổi chưa lưu':drafts[current.id]?'Đã lưu bản nháp cục bộ':'Bản công khai'}
 function coverPreview(){const img=$('coverPreview');img.hidden=!current.pendingCover;if(current.pendingCover)img.src=current.pendingCover;else img.removeAttribute('src')}
 function chapterOptions(){const select=$('chapterList');select.replaceChildren();current.chapters.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent='Chương '+c.number+' · '+(c.title||'Chưa đặt tên')+(c.publish?' · Công khai khi xuất bản':' · Riêng tư');select.append(o)});select.selectedIndex=ci}
 function showChapter(){const c=current.chapters[ci];$('chapterEditor').hidden=!c;$('previewPaper').hidden=true;if(!c)return;$('number').value=c.number;$('chapterTitle').value=c.title;$('date').value=c.date;$('content').value=c.content;$('publishChapter').checked=c.publish;$('chapterFont').value=c.font||'serif';$('chapterSize').value=String(c.size||20);$('chapterImage').value='';$('chapterVideo').value='';selection=[0,0];mediaList()}
@@ -121,4 +121,6 @@ $('loadReaders').onclick=async()=>{
 };
 $('backupNow').onclick=async()=>{const b=$('backupNow');if(!confirm('Tạo ZIP chứa nội dung truyện, thông tin độc giả và bản nháp trên máy? Không chia sẻ ZIP.'))return;b.disabled=true;try{const r=await api('backup',{});message('Đã sao lưu: '+r.path)}catch(e){message(e.message,true)}finally{b.disabled=false}};
 
+$('loadViews').onclick=async()=>{if(!current||!base)return;const id=current.id;try{const r=await api('views');if(current?.id===id)$('viewValue').value=r.views.find(x=>x.story_id===id)?.views||0}catch(e){message(e.message,true)}};
+$('setViews').onclick=async()=>{if(!current||!base||busy)return;const raw=$('viewValue').value;if(!/^\d+$/.test(raw)||!confirm('Đặt lại tổng lượt xem hiển thị thành '+raw+'?'))return;const id=current.id;try{const r=await api('set-views',{id,views:Number(raw)});if(current?.id===id)$('viewValue').value=r.views;message('Đã chỉnh lượt xem. Đây là số hiển thị do tác giả điều chỉnh.')}catch(e){message(e.message,true)}};
 refresh();
