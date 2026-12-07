@@ -17,7 +17,7 @@ function reader(s,c){main.className='wrap main reader-main';const cs=chapters(s)
 let routeVersion=0;
 async function render(){
  const generation=++routeVersion;window.YDSecure.clearWidget();main.className='wrap main';
- const route=location.hash.slice(1),[path,q='']=route.split('?'),[page='home',id,n]=path.split('/').map(decodeURIComponent),p=new URLSearchParams(q);
+ let route=location.hash.slice(1),[path,q='']=route.split('?'),[page='home',id,n]=path.split('/').map(x=>{try{return decodeURIComponent(x)}catch{return ''}}),p=new URLSearchParams(q);
  const catalog=stories.find(x=>x.id===id);
  const account=$('#accountButton');account.textContent=window.YDSecure.loggedIn?'Đăng xuất':'Đăng nhập Google';
  account.onclick=()=> (window.YDSecure.loggedIn?window.YDSecure.logout():window.YDSecure.login()).catch(e=>window.YDSecure.authPanel(main,e.code,render));

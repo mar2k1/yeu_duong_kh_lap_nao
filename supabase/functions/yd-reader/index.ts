@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.95.0";
 const env=(k:string)=>Deno.env.get(k)||"";
 const url=env("SUPABASE_URL");
 const pick=(k:string)=>{try{return Object.values(JSON.parse(env(k)))[0] as string||""}catch{return ""}};
@@ -36,7 +36,7 @@ Deno.serve(async req=>{
   if(!token)throw new Fault("login",401);
   const userResult=await auth.auth.getUser(token);
   const user=userResult.data.user;
-  if(userResult.error||!user)throw new Fault("login",401);
+  if(userResult.error||!user||user.is_anonymous||!user.identities?.some(i=>i.provider==="google"))throw new Fault("login",401);
   const session=claims(token).session_id;
   if(typeof session!=="string"||!uuid.test(session))throw new Fault("login",401);
   const uid=user.id;
@@ -44,7 +44,7 @@ Deno.serve(async req=>{
   const allowed=["verify","state","detail","chapter","favorite","progress"];
   if(!allowed.includes(action))throw new Fault("action",400);
   const gate=check(await db.rpc("yd_guard",{p_user:uid,p_session:session,p_kind:action,p_target:sid}));
-  if(gate!=="ok")throw new Fault(gate,gate==="rate"?429:403);
+  if(gate!=="ok")throw new Fault(gate,gate==="rate"?429:gate==="login"?401:403);
   if(action==="verify"){
    const secret=env("TURNSTILE_SECRET_KEY");
    if(!secret||typeof b.token!=="string"||b.token.length>2048)throw new Fault("captcha",403);
