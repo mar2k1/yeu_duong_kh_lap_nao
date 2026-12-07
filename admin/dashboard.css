@@ -35,3 +35,5 @@
 @media(max-width:760px){.format-settings,.media-controls{grid-template-columns:1fr}}
 
 #introEditor{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0;margin-bottom:18px}#introPreviewPaper{--yd-base:20px;padding:20px;background:#f8f6f2;border-radius:8px;margin:12px 0;overflow-wrap:anywhere}
+
+.task-review-row{border:1px solid #bbb5;padding:12px;border-radius:8px;margin:10px 0;overflow-wrap:anywhere}.task-review-row button,.task-review-row a{margin:6px 8px 0 0}.task-review-row p{margin:5px 0}#taskWorkspace input,#taskWorkspace select{width:100%;max-width:600px}#taskWorkspace [hidden]{display:none}

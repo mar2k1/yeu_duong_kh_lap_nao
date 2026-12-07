@@ -124,4 +124,22 @@ $('backupNow').onclick=async()=>{const b=$('backupNow');if(!confirm('Tạo ZIP c
 
 $('loadViews').onclick=async()=>{if(!current||!base)return;const id=current.id;try{const r=await api('views');if(current?.id===id)$('viewValue').value=r.views.find(x=>x.story_id===id)?.views||0}catch(e){message(e.message,true)}};
 $('setViews').onclick=async()=>{if(!current||!base||busy)return;const raw=$('viewValue').value;if(!/^\d+$/.test(raw)||!confirm('Đặt lại tổng lượt xem hiển thị thành '+raw+'?'))return;const id=current.id;try{const r=await api('set-views',{id,views:Number(raw)});if(current?.id===id)$('viewValue').value=r.views;message('Đã chỉnh lượt xem. Đây là số hiển thị do tác giả điều chỉnh.')}catch(e){message(e.message,true)}};
+let taskMode=false;
+function taskText(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+async function loadTasks(){
+ const root=$('taskOverview');root.textContent='Đang tải…';
+ try{
+ const r=await api('task-review');if(!taskMode)return;
+ const who=id=>r.readers.find(u=>u.id===id)?.email||id;
+ root.textContent='Chờ duyệt: '+r.shares.filter(x=>x.status==='pending').length+' chia sẻ · '+r.referrals.filter(x=>x.status==='pending').length+' mã mời · '+r.donations.length+' donate đã xác nhận.';
+ function renderQueue(id,rows,kind){const box=$(id);box.replaceChildren();if(!rows.length){box.textContent='Chưa có yêu cầu.';return}for(const x of rows){const card=document.createElement('div');card.className='task-review-row';card.append(taskText('strong',kind==='share'?who(x.user_id):who(x.inviter_id)+' → '+who(x.invitee)),taskText('p',x.created_at+' · '+x.status));if(kind==='share'){const p=taskText('p',x.proof);card.append(p);try{const u=new URL(x.proof);if(u.protocol==='https:'&&['facebook.com','www.facebook.com','tiktok.com','www.tiktok.com','threads.com','threads.net','x.com','instagram.com','www.instagram.com'].includes(u.hostname)){const a=taskText('a','Mở bài đăng để kiểm tra');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';card.append(a)}}catch{}}if(x.status==='pending'){for(const decision of ['approved','rejected']){const b=taskText('button',decision==='approved'?'Duyệt thưởng':'Từ chối');b.onclick=async()=>{if(!confirm(decision==='approved'?'Xác nhận đã kiểm tra đủ điều kiện và cộng hoa?':'Từ chối yêu cầu này?'))return;b.disabled=true;try{await api('review-task',{kind,id:x.id,decision});message('Đã xử lý yêu cầu.');await loadTasks()}catch(e){message(e.message,true);b.disabled=false}};card.append(b)}}box.append(card)}}
+ renderQueue('shareQueue',r.shares,'share');renderQueue('inviteQueue',r.referrals,'invite');
+ const select=$('donateReader'),previous=select.value;select.replaceChildren(new Option('Chọn độc giả',''));for(const u of r.readers)select.append(new Option(u.email||u.id,u.id));select.value=previous;
+ const list=$('donationList');list.replaceChildren();if(!r.donations.length)list.textContent='Chưa có giao dịch.';for(const d of r.donations){list.append(taskText('p',who(d.user_id)+' · '+Number(d.vnd).toLocaleString('vi-VN')+'đ · '+d.reward+' hoa'+(d.first_payment?' · lần đầu ×2':'')+' · '+d.payment_ref))}
+ }catch(e){root.textContent=e.message}
+}
+$('openTasks').onclick=()=>{if(busy)return;taskMode=true;$('workspace').hidden=true;$('taskWorkspace').hidden=false;loadTasks()};
+$('closeTasks').onclick=()=>{taskMode=false;$('taskWorkspace').hidden=true;$('workspace').hidden=!current};
+$('refreshTasks').onclick=loadTasks;
+$('confirmDonate').onclick=async()=>{const b=$('confirmDonate'),userId=$('donateReader').value,vnd=Number($('donateVnd').value),paymentRef=$('donateRef').value.trim();if(!userId||!Number.isInteger(vnd)||vnd<1000||vnd>500000000||paymentRef.length<4){message('Điền đủ dữ liệu giao dịch.',true);return}if(!confirm('Đã đối chiếu ngân hàng và xác nhận '+vnd.toLocaleString('vi-VN')+'đ, mã '+paymentRef+'?'))return;b.disabled=true;try{const r=await api('confirm-donation',{userId,vnd,paymentRef,verified:true});message((r.already?'Giao dịch đã được ghi nhận: ':'Đã xác nhận: ')+r.reward+' Hoa Quỳnh');$('donateVnd').value='';$('donateRef').value='';await loadTasks()}catch(e){message(e.message,true)}finally{b.disabled=false}};
 refresh();

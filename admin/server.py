@@ -334,6 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 name,kind=static[path]; return self.reply(200,(ROOT/name).read_bytes(),kind+"; charset=utf-8")
             if re.fullmatch(r"/media/[a-zA-Z0-9_-]+-[a-f0-9]{24}\.(jpg|png|webp|mp4|webm)",path):
                 return self.reply(200,DB.download("yd-private",path[1:]),media_type(path))
+            if path=="/api/task-review": return self.reply(200,{"shares":DB.rows("yd_share_requests","created_at.desc,id"),"referrals":DB.rows("yd_referrals","created_at.desc,id"),"donations":DB.rows("yd_donations","created_at.desc,id"),"readers":DB.readers()})
             if path=="/api/views": return self.reply(200,{"views":DB.call("/rest/v1/yd_story_views?select=story_id,views")})
             if path=="/api/readers": return self.reply(200,{"readers":DB.readers(),"wallets":DB.rows("yd_wallets","user_id")})
             if path=="/api/state":
@@ -367,6 +368,14 @@ class Handler(BaseHTTPRequestHandler):
                 uid=str(uuid.UUID(payload.get("userId",""))); ref=str(uuid.UUID(payload.get("ref",""))); amount=payload.get("amount"); reason=payload.get("reason","")
                 if type(amount) is not int or not 1<=amount<=1000000 or not isinstance(reason,str) or not 1<=len(reason.strip())<=300: raise Problem("Số hoa hoặc lý do không hợp lệ.")
                 result={"balance":DB.call("/rest/v1/rpc/yd_coin_grant","POST",{"p_user":uid,"p_amount":amount,"p_reason":reason.strip(),"p_ref":ref})}
+            elif self.path=="/api/review-task":
+                kind=payload.get("kind"); decision=payload.get("decision"); rid=str(uuid.UUID(payload.get("id","")))
+                if kind not in ("share","invite") or decision not in ("approved","rejected"): raise Problem("Yêu cầu duyệt không hợp lệ.")
+                result=DB.call("/rest/v1/rpc/yd_task_review","POST",{"p_kind":kind,"p_id":rid,"p_decision":decision})
+            elif self.path=="/api/confirm-donation":
+                uid=str(uuid.UUID(payload.get("userId",""))); vnd=payload.get("vnd"); ref=payload.get("paymentRef","")
+                if type(vnd) is not int or not 1000<=vnd<=500000000 or not isinstance(ref,str) or not 4<=len(ref.strip())<=150 or payload.get("verified") is not True: raise Problem("Chỉ xác nhận giao dịch ngân hàng đã đối chiếu.")
+                result=DB.call("/rest/v1/rpc/yd_confirm_donation","POST",{"p_user":uid,"p_vnd":vnd,"p_ref":ref.strip()})
             elif self.path=="/api/backup": result={"path":backup(DB)}
             elif self.path=="/api/discard":
                 sid=valid_id(payload.get("id")); drafts=read_drafts(); drafts.pop(sid,None); write_drafts(drafts); result={"ok":True}

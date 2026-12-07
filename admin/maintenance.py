@@ -58,7 +58,7 @@ class Client:
             raise Problem("Không kết nối được Supabase.") from None
 
     def rows(self, table, order):
-        allowed = {"yd_stories", "yd_readers", "yd_favorites", "yd_progress", "yd_admins","yd_wallets","yd_coin_ledger","yd_chapter_grants","yd_story_views","yd_view_dedup"}
+        allowed = {"yd_stories", "yd_readers", "yd_favorites", "yd_progress", "yd_admins","yd_wallets","yd_coin_ledger","yd_chapter_grants","yd_story_views","yd_view_dedup","yd_share_requests","yd_referrals","yd_invite_codes","yd_invite_attempts","yd_donations"}
         if table not in allowed:
             raise Problem("Bảng không được hỗ trợ.")
         rows = []
@@ -121,7 +121,7 @@ def backup(client):
     final = out / ("yd-v2-" + stamp + "-" + uuid.uuid4().hex[:8] + ".zip")
     tables = {}
     for table, order in [("yd_stories","id"),("yd_readers","user_id"),("yd_favorites","user_id,story_id"),
-                         ("yd_progress","user_id,story_id"),("yd_admins","user_id"),("yd_wallets","user_id"),("yd_coin_ledger","id"),("yd_chapter_grants","user_id,story_id,chapter"),("yd_story_views","story_id"),("yd_view_dedup","story_id,user_id")]:
+                         ("yd_progress","user_id,story_id"),("yd_admins","user_id"),("yd_wallets","user_id"),("yd_coin_ledger","id"),("yd_chapter_grants","user_id,story_id,chapter"),("yd_story_views","story_id"),("yd_view_dedup","story_id,user_id"),("yd_share_requests","id"),("yd_referrals","id"),("yd_invite_codes","user_id"),("yd_invite_attempts","user_id,day"),("yd_donations","id")]:
         tables[table] = client.rows(table, order)
     accounts = client.users()
     media = set()
