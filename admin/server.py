@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from datetime import date, datetime, timezone
 from urllib.parse import quote, urlencode
 from getpass import getpass
+import uuid
 from maintenance import Client, Problem, backup
 
 OWNER="mar2k1"
@@ -144,6 +145,7 @@ def clean_chapter_media(c, used_bytes):
 
 def public_chapter(c,sid,additions):
     result={k:c[k] for k in ("number","title","date","content")}
+    result["coinPrice"]=c.get("coinPrice",0)
     if c.get("format")!="rich-v1": return result
     result.update({"format":"rich-v1","font":c["font"],"size":c["size"],"media":[]})
     refs=set(re.findall(r"\[\[media:([a-zA-Z0-9_-]{1,100})\]\]",c["content"]))
@@ -196,6 +198,9 @@ def clean_draft(s):
             try: date.fromisoformat(d)
             except ValueError: raise Problem("Ngày đăng không hợp lệ.")
         chapter={"number":n,"title":text(c.get("title",""),300,"Tên chương"),"date":d,"content":text(c.get("content",""),500000,"Nội dung"),"publish":c.get("publish") is True}
+        price=c.get("coinPrice",0)
+        if type(price) is not int or not 0<=price<=99999: raise Problem("Giá hoa phải từ 0 đến 99999.")
+        chapter["coinPrice"]=price
         if c.get("format")=="rich-v1":
             font=c.get("font","serif"); size=c.get("size",20)
             if font not in ("serif","sans","book","mono") or type(size) is not int or size not in (16,18,20,22,24,26,28,30):
@@ -330,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             if re.fullmatch(r"/media/[a-zA-Z0-9_-]+-[a-f0-9]{24}\.(jpg|png|webp|mp4|webm)",path):
                 return self.reply(200,DB.download("yd-private",path[1:]),media_type(path))
             if path=="/api/views": return self.reply(200,{"views":DB.call("/rest/v1/yd_story_views?select=story_id,views")})
-            if path=="/api/readers": return self.reply(200,{"readers":DB.readers()})
+            if path=="/api/readers": return self.reply(200,{"readers":DB.readers(),"wallets":DB.rows("yd_wallets","user_id")})
             if path=="/api/state":
                 user=identity(); _,stories=remote()
                 return self.reply(200,{"user":user,"stories":stories,"drafts":read_drafts()})
@@ -358,6 +363,10 @@ class Handler(BaseHTTPRequestHandler):
                 result=DB.call("/rest/v1/yd_story_views?on_conflict=story_id","POST",{"story_id":sid,"views":value},{"Prefer":"resolution=merge-duplicates,return=representation"})
                 if not isinstance(result,list) or len(result)!=1: raise Problem("Chưa xác nhận được lượt xem.")
                 result={"views":result[0]["views"]}
+            elif self.path=="/api/grant-coins":
+                uid=str(uuid.UUID(payload.get("userId",""))); ref=str(uuid.UUID(payload.get("ref",""))); amount=payload.get("amount"); reason=payload.get("reason","")
+                if type(amount) is not int or not 1<=amount<=1000000 or not isinstance(reason,str) or not 1<=len(reason.strip())<=300: raise Problem("Số hoa hoặc lý do không hợp lệ.")
+                result={"balance":DB.call("/rest/v1/rpc/yd_coin_grant","POST",{"p_user":uid,"p_amount":amount,"p_reason":reason.strip(),"p_ref":ref})}
             elif self.path=="/api/backup": result={"path":backup(DB)}
             elif self.path=="/api/discard":
                 sid=valid_id(payload.get("id")); drafts=read_drafts(); drafts.pop(sid,None); write_drafts(drafts); result={"ok":True}
