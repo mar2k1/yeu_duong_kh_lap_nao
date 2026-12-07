@@ -11,7 +11,7 @@ window.YDSecure=(()=>{
    const r=await fetch(config.url+'/functions/v1/yd-reader',{method:'POST',headers,body:JSON.stringify({action,...params}),cache:'no-store'});
    const data=await r.json();if(!r.ok)throw failure(data.error||'backend');return data
  }
- function cleanRoute(value){return /^#(?:story\/[A-Za-z0-9_-]{1,100}|read\/[A-Za-z0-9_-]{1,100}\/[0-9]+|saved)$/.test(value||'')?value:'#home'}
+ function cleanRoute(value){return /^#(?:story\/[A-Za-z0-9_-]{1,100}|read\/[A-Za-z0-9_-]{1,100}\/[0-9]+|saved|tasks)$/.test(value||'')?value:'#home'}
  function clear(){readerState={favorites:[],progress:{}};if(widget!==null&&window.turnstile){try{window.turnstile.remove(widget)}catch{}widget=null}}
  async function start(onChange){
    if(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(config.url||'')||!config.key||!config.siteKey||!window.supabase)throw failure('backend');
